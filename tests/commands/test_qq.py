@@ -177,3 +177,22 @@ class TestLogy:
     def test_bad_threshold(self, tmp_path, null):
         with pytest.raises(ValueError, match="--logy"):
             _run(tmp_path, null, "--logy", "-1")
+
+
+class TestBandPerGroupSize:
+    def _bands(self, fig):
+        from matplotlib.collections import PolyCollection
+
+        return [c for c in fig.axes[0].collections if isinstance(c, PolyCollection)]
+
+    def test_one_band_for_groups_of_one_size(self, tmp_path):
+        rng = np.random.default_rng(1)
+        df = pd.DataFrame({"Pval": rng.uniform(size=400), "g": ["a", "b"] * 200})
+        assert len(self._bands(_run(tmp_path, df, "-g", "g"))) == 1
+
+    def test_band_per_group_of_different_size(self, tmp_path):
+        rng = np.random.default_rng(1)
+        df = pd.DataFrame(
+            {"Pval": rng.uniform(size=400), "g": ["a"] * 350 + ["b"] * 50}
+        )
+        assert len(self._bands(_run(tmp_path, df, "-g", "g"))) == 2

@@ -426,5 +426,5 @@ def _one_region_hint(df: pd.DataFrame, data: pd.DataFrame, args, n: int) -> str:
         f"locus draws one region, but the input has {n} chromosomes.  Cut "
         f"the region out first; 500 kb either side of the smallest p-value:\n"
         f'  dftk query -q "{chrcol} == {chrom} and {poscol} >= {lo} and '
-        f'{poscol} <= {hi}" -o | dftk locus ...'
+        f'{poscol} <= {hi}" -o | dftk locus'
     )
