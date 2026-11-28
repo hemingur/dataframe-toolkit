@@ -90,7 +90,7 @@ def _round(df: pd.DataFrame, item: str) -> pd.DataFrame:
     except ValueError:
         raise ValueError(f"--round expects COL:N or N, got {item!r}") from None
     if not sep:
-        columns = [c for c in df.columns if df[c].dtype == np.float64]
+        columns = [c for c in df.columns if pd.api.types.is_float_dtype(df[c])]
     elif not col:
         raise ValueError(f"--round expects COL:N or N, got {item!r}")
     elif frozenset("*?[") & set(col):
@@ -143,14 +143,55 @@ def _cast(df: pd.DataFrame, item: str) -> pd.DataFrame:
             f"--cast {item!r}: no column {col!r} (available: {list(df.columns)})"
         )
     for c in columns:
+        if dtype == "bool":
+            df[c] = _to_bool(df[c], f"--cast {c}:{coltype}")
+            continue
         try:
             df[c] = df[c].astype(dtype)
         except Exception as exc:
             try:  # e.g. "1.0" text to int: via float
-                df[c] = df[c].astype(float).astype(dtype)
+                as_float = df[c].astype(float)
+            except Exception:
+                raise ValueError(f"--cast {c}:{coltype}: {exc}") from None
+            if dtype in ("int64", "Int64"):
+                values = as_float.dropna()
+                broken = values[values % 1 != 0]
+                if len(broken):
+                    raise ValueError(
+                        f"--cast {c}:{coltype}: {c} has non-whole numbers "
+                        f"(e.g. {df[c][broken.index[0]]}); round them first: "
+                        f"--cast {c}:float -o | dftk print --round {c}:0 "
+                        f"--cast {c}:int"
+                    ) from None
+            try:
+                df[c] = as_float.astype(dtype)
             except Exception:
                 raise ValueError(f"--cast {c}:{coltype}: {exc}") from None
     return df
+
+
+_TRUE_WORDS = frozenset({"true", "t", "yes", "y", "1", "1.0"})
+_FALSE_WORDS = frozenset({"false", "f", "no", "n", "0", "0.0"})
+
+
+def _to_bool(s: pd.Series, option: str) -> pd.Series:
+    """--cast COL:bool.  Numbers: non-zero is True; text: true/false, yes/no,
+    1/0.  A missing value or other text is an input error (pandas would make
+    both True)."""
+    if s.isna().any():
+        raise ValueError(
+            f"{option}: the column has missing values, which bool can't hold; "
+            "fill them first (--na_rep COL:0) or drop them (--postquery 'COL.notna()')"
+        )
+    if pd.api.types.is_bool_dtype(s) or pd.api.types.is_numeric_dtype(s):
+        return s.astype(bool)
+    words = s.astype(str).str.strip().str.lower()
+    unknown = words[~words.isin(_TRUE_WORDS | _FALSE_WORDS)]
+    if len(unknown):
+        raise ValueError(
+            f"{option}: {s[unknown.index[0]]!r} is not true/false, yes/no or 1/0"
+        )
+    return words.isin(_TRUE_WORDS)
 
 
 DFTK_TMPDIR: str = os.environ.get(
@@ -355,6 +396,29 @@ def _write_tsv(df: pd.DataFrame, dest, **to_csv_kwargs) -> None:
     one-column table the row is written with a constant second column, which
     is then cut off, leaving an empty line: TSV for one missing value.
     """
+    try:
+        _write_tsv_unchecked(df, dest, **to_csv_kwargs)
+    except csv.Error as exc:
+        raise _tab_or_newline_error(df) or exc from None
+
+
+def _tab_or_newline_error(df: pd.DataFrame) -> ValueError | None:
+    """The input error for a text value TSV can't hold, if there is one."""
+    for col in df.columns:
+        s = df[col]
+        if not (pd.api.types.is_object_dtype(s) or pd.api.types.is_string_dtype(s)):
+            continue
+        bad = s[s.astype(str).str.contains("[\t\n\r]", regex=True, na=False)]
+        if len(bad):
+            return ValueError(
+                f"column {col!r} has a value with a tab or line break "
+                f"({bad.iloc[0]!r}), which TSV can't hold; write parquet or "
+                "JSON (-o FILE.parquet, --format jsonl) or replace them first"
+            )
+    return None
+
+
+def _write_tsv_unchecked(df: pd.DataFrame, dest, **to_csv_kwargs) -> None:
     if len(df.columns) != 1:
         df.to_csv(dest, **to_csv_kwargs)
         return
@@ -849,6 +913,16 @@ class io:
         for item in getattr(args, "move", None) or []:
             try:
                 old, new = item.split(":")
+            except ValueError:
+                logging.warning(f"--move: failed to rename from {item!r}")
+                continue
+            if new != old and new in df.columns and old in df.columns:
+                raise ValueError(
+                    f"--move {item}: there is already a column {new!r}; "
+                    f"rename that one first (--move {new}:{new}_old {item}) or pick "
+                    "another name"
+                )
+            try:
                 df = df.rename(columns={old: new})
                 docformats.rename_json_columns(df, {old: new})
             except Exception:
@@ -944,6 +1018,7 @@ class io:
                     select = list(df.columns[int(first) - 1 : int(last)])
                 except Exception:
                     pass
+            missing: list[str] = []
             try:
                 selcols: list[str] = []
                 _GLOB_CHARS = frozenset("*?[")
@@ -953,16 +1028,24 @@ class io:
                     matched = fnmatch.filter(df.columns, item)
                     # Warn when a literal name (no glob chars) matches nothing
                     if not matched and not (_GLOB_CHARS & set(item)):
-                        logging.warning(
-                            f"--select: column {item!r} not found in DataFrame "
-                            f"(available: {list(df.columns)})"
-                        )
+                        missing.append(item)
                     selcols += matched
                 if select[-1] == "+":
                     selcols += [c for c in df.columns if c not in selcols]
-                df = df[selcols].reset_index(drop=True)
             except Exception as exc:
                 logging.error(f"--select failed: {exc}")
+            else:
+                if not selcols:
+                    raise ValueError(
+                        f"--select {' '.join(select)}: no column matches "
+                        f"(available: {list(df.columns)})"
+                    )
+                for item in missing:
+                    logging.warning(
+                        f"--select: column {item!r} not found in DataFrame "
+                        f"(available: {list(df.columns)})"
+                    )
+                df = df[selcols].reset_index(drop=True)
 
         # Drop rows with a gap: after --drop / --select, so only the columns
         # written out count
