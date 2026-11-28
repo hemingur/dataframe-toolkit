@@ -28,6 +28,7 @@ from dftk.common.plot import (
     apply_limits,
     apply_reflines,
     apply_style,
+    group_colours,
     make_figure,
     make_grouplabel,
     save_or_show,
@@ -61,6 +62,7 @@ def _hist_ax(ax, df, args, title_suffix: str = ""):
     )
 
     if args.groupcol is not None:
+        colours = getattr(args, "group_colours", None) or {}
         for groupname, gdf in subgraph_groups(
             df, args.groupcol, getattr(args, "groupcolorder", None)
         ):
@@ -79,9 +81,13 @@ def _hist_ax(ax, df, args, title_suffix: str = ""):
                     cumulative=args.cumulative,
                     cut=0,
                     ax=ax,
+                    color=colours.get(groupname),
                 )
             else:
-                ax.hist(data, bins=bins, weights=weights, label=label, **hist_kw)
+                ax.hist(
+                    data, bins=bins, weights=weights, label=label,
+                    color=colours.get(groupname), **hist_kw,
+                )  # fmt: skip
         ax.legend(loc=legendloc, title=args.legendtitle)
     else:
         data = data_all
@@ -307,6 +313,9 @@ class HistCommand(BaseCommand):
             plt.rc("text", usetex=True)
 
         apply_style(args)
+        args.group_colours = group_colours(
+            df, args.groupcol, getattr(args, "groupcolorder", None)
+        )
 
         if args.subgraphcol is not None:
             groups = subgraph_groups(

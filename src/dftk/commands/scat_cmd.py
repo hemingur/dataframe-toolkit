@@ -38,6 +38,7 @@ from dftk.common.plot import (
     apply_reflines,
     apply_style,
     apply_ticks,
+    group_colours,
     make_figure,
     make_grouplabel,
     save_or_show,
@@ -239,8 +240,9 @@ def _scatter_ax(ax, df, args, title_suffix: str = ""):
     if getattr(args, "hexbin", False):
         _hexbin_ax(ax, df, args)
         if getattr(args, "fit", None):
-            _fit_overlay(ax, df[xcol], df[ycol], args)
+            _fit_overlay(ax, df[xcol], df[ycol], args, w_series=_weights(df, args))
     elif args.groupcol is not None:
+        colours = getattr(args, "group_colours", None) or {}
         for groupname, gdf in subgraph_groups(
             df, args.groupcol, getattr(args, "groupcolorder", None)
         ):
@@ -250,6 +252,7 @@ def _scatter_ax(ax, df, args, title_suffix: str = ""):
             kw = dict(scatter_kw)
             if args.sizecol:
                 kw["s"] = gdf[args.sizecol]
+            kw.setdefault("color", colours.get(groupname))
             points = ax.scatter(gdf[xcol], gdf[ycol], label=label, zorder=2, **kw)
             color = points.get_facecolor()[0]
             _errorbars(ax, gdf, args, color)
@@ -559,6 +562,9 @@ class ScatCommand(BaseCommand):
             plt.rc("text", usetex=True)
 
         apply_style(args)
+        args.group_colours = group_colours(
+            df, args.groupcol, getattr(args, "groupcolorder", None)
+        )
 
         if args.subgraphcol is not None:
             groups = subgraph_groups(

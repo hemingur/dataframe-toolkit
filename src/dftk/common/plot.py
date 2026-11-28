@@ -220,6 +220,24 @@ def subgraph_layout(n_groups: int, ncols_hint: int | None = None) -> tuple[int, 
     return nrows, ncols
 
 
+def group_colours(
+    df: pd.DataFrame, cols: list[str] | None, order: list[str] | None = None
+) -> dict:
+    """One colour per -g group, from the whole table, so a group keeps its
+    colour in every --subgraphcol panel (each panel's own colour cycle would
+    give it the colour of whatever came first there).  Keys are the groupby
+    keys subgraph_groups gives; colours from the current style's cycle."""
+    import matplotlib.pyplot as plt
+
+    if not cols:
+        return {}
+    cycle = plt.rcParams["axes.prop_cycle"].by_key().get("color") or ["C0"]
+    return {
+        key: cycle[i % len(cycle)]
+        for i, (key, _) in enumerate(subgraph_groups(df, cols, order))
+    }
+
+
 def subgraph_groups(
     df: pd.DataFrame,
     cols: list[str],
