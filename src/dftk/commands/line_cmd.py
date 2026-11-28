@@ -33,6 +33,7 @@ from dftk.common.plot import (
     apply_reflines,
     apply_style,
     apply_ticks,
+    group_colours,
     make_figure,
     make_grouplabel,
     save_or_show,
@@ -67,6 +68,15 @@ def _resolve_yerr(df, args):
         lo_col, hi_col = yci_columns(args)
         lo = (df[args.ycol] - df[lo_col]).values
         hi = (df[hi_col] - df[args.ycol]).values
+        outside = (lo < 0) | (hi < 0)
+        if outside.any():
+            row = df[outside].iloc[0]
+            raise ValueError(
+                f"--yci {lo_col},{hi_col}: the interval must contain "
+                f"{args.ycol}, e.g. {args.ycol} = {row[args.ycol]} is outside "
+                f"[{row[lo_col]}, {row[hi_col]}] ({int(outside.sum())} rows); "
+                "for a ± column use --yerr"
+            )
         return [lo, hi]
     return None
 
@@ -128,6 +138,7 @@ def _line_ax(ax, df, args, title_suffix: str = ""):
     linestyle = getattr(args, "linestyle", "-")
 
     if args.groupcol is not None:
+        colours = getattr(args, "group_colours", None) or {}
         for groupname, gdf in subgraph_groups(
             df, args.groupcol, getattr(args, "groupcolorder", None)
         ):
@@ -144,6 +155,7 @@ def _line_ax(ax, df, args, title_suffix: str = ""):
                 linestyle=linestyle,
                 label=label,
                 capsize=3,
+                color=colours.get(groupname),
             )
         ax.legend(loc=legendloc, title=args.legendtitle)
     else:
@@ -354,6 +366,9 @@ class LineCommand(BaseCommand):
             plt.rc("text", usetex=True)
 
         apply_style(args)
+        args.group_colours = group_colours(
+            df, args.groupcol, getattr(args, "groupcolorder", None)
+        )
 
         if args.subgraphcol is not None:
             groups = subgraph_groups(

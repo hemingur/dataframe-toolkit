@@ -262,3 +262,12 @@ class TestParallelWriters:
         else:
             done = pd.read_csv(log, sep="\t")["job"].tolist()
         assert sorted(done) == list(range(8))
+
+
+class TestTabInValue:
+    def test_tab_in_value_is_an_input_error(self, tmp_path):
+        log = tmp_path / "l.tsv"
+        log.write_text("id\tnote\n1\tx\n")
+        with pytest.raises(ValueError, match="tab or line break"):
+            _run(str(log), "--inplace", "-c", "id=2", "-c", "note=a\tb")
+        assert log.read_text() == "id\tnote\n1\tx\n"

@@ -161,3 +161,11 @@ class TestRefreshesCompletion:
         assert not (home / ".local").exists()
         assert not (home / ".zfunc").exists()
         assert "completion script" not in capsys.readouterr().out
+
+    def test_dir_install_leaves_home_completion_alone(self, home, tmp_path, capsys):
+        script = home / ".local" / "share" / "bash-completion" / "completions" / "dftk"
+        script.parent.mkdir(parents=True)
+        script.write_text("# old\n")
+        _skill(_args(dir=str(tmp_path / "agent")))
+        assert script.read_text() == "# old\n"
+        assert "completion script" not in capsys.readouterr().out

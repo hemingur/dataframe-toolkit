@@ -50,7 +50,8 @@ uniform p-values averages i/(n+1)).  Points on the diagonal: no signal.  A
 few points leaving it at the top right: associations.  The whole curve
 lifted off the diagonal from the start: inflation, e.g. population
 stratification or relatedness.  The grey band holds 95 % (--ci) of null
-points at each rank.
+points at each rank; it depends on the number of tests, so with -g groups
+of different sizes each gets a band in its own colour.
 
 lambda (genomic inflation factor) is the median chi-squared divided by its
 null median (0.455 for 1 df), from the p-values whichever column they come
@@ -148,10 +149,17 @@ def _draw(ax, data: pd.DataFrame, args, groupcols=None) -> None:
     xmax = max(c[1][0] for c in curves) * 1.02
 
     if args.ci:
-        # one band, for the curve with the most tests (the others' are nested)
-        n = max(len(c[2]) for c in curves)
-        bx, blo, bhi = gwas.qq_band(n, args.ci)
-        ax.fill_between(bx, blo, bhi, color=_BAND_COLOUR, alpha=0.5, lw=0, zorder=0)
+        # The band depends on the number of tests: groups of one size share a
+        # grey band; groups of different sizes each get one in their colour
+        sizes = [len(c[2]) for c in curves]
+        if len(set(sizes)) == 1:
+            bx, blo, bhi = gwas.qq_band(sizes[0], args.ci)
+            ax.fill_between(bx, blo, bhi, color=_BAND_COLOUR, alpha=0.5, lw=0, zorder=0)
+        else:
+            for n, size in enumerate(sizes):
+                bx, blo, bhi = gwas.qq_band(size, args.ci)
+                colour = WONG_PALETTE[n % len(WONG_PALETTE)]
+                ax.fill_between(bx, blo, bhi, color=colour, alpha=0.15, lw=0, zorder=0)
     # many vertices, so the diagonal bends correctly on a --logy axis
     diag = np.linspace(0, xmax, 200)
     ax.plot(diag, diag, color="black", lw=0.8, zorder=1)

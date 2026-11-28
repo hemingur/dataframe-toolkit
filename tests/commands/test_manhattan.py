@@ -358,3 +358,9 @@ class TestThinOnDrawnScale:
         assert self._kept_below_1(column, "--logy", "1", "--no-thin") == int(
             (column[1] < 1).sum()
         )
+
+
+class TestMiamiPositiveLow:
+    def test_positive_low_ylim_is_an_error(self, tmp_path, scan):
+        with pytest.raises(ValueError, match="must be negative"):
+            _run(tmp_path, scan, "--miami", "study", "--ylim", "5", "30")

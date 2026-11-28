@@ -189,14 +189,30 @@ def bars(data: pd.DataFrame, args, categories: list, groups: list | None):
     n = len(groups) if groups else 1
     width = _GROUP_WIDTH / n
     gindex = {g: j for j, g in enumerate(groups)} if groups else None
+    nan = np.full(len(data), np.nan)
+    columns = zip(
+        data[args.xcol],
+        data[args.groupcol] if groups else [None] * len(data),
+        data[args.ycol],
+        data["_lo"] if "_lo" in data else nan,
+        data["_hi"] if "_hi" in data else nan,
+        strict=True,
+    )
     out = []
-    for _, row in data.iterrows():
-        j = gindex[row[args.groupcol]] if groups else 0
-        pos = slot[row[args.xcol]] + (j - (n - 1) / 2) * width
-        lo = row["_lo"] if "_lo" in row else np.nan
-        hi = row["_hi"] if "_hi" in row else np.nan
-        out.append((pos, row[args.ycol], lo, hi, j))
+    for cat, group, value, lo, hi in columns:
+        j = gindex[group] if groups else 0
+        out.append((slot[cat] + (j - (n - 1) / 2) * width, value, lo, hi, j))
     return out, width
+
+
+def _label_text(value, fmt: str) -> str:
+    try:
+        return format(value, fmt)
+    except (ValueError, TypeError):
+        raise ValueError(
+            f"--fmt {fmt!r} doesn't fit the value {value}; for whole numbers "
+            "use .0f, otherwise e.g. .3g or .2f"
+        ) from None
 
 
 def draw(ax, data, args, categories, groups) -> None:
@@ -206,7 +222,7 @@ def draw(ax, data, args, categories, groups) -> None:
     palette = (WONG_PALETTE * (len(groups) // len(WONG_PALETTE) + 1)) if groups else []
     for j in range(len(groups) if groups else 1):
         mine = [r for r in rows if r[4] == j]
-        if not mine and not groups:
+        if not mine:
             continue
         pos = [r[0] for r in mine]
         val = [r[1] for r in mine]
@@ -233,7 +249,7 @@ def draw(ax, data, args, categories, groups) -> None:
         for pos, val, lo, hi, _ in rows:
             up = val >= 0
             reach = val + ((hi if up else -lo) if has_err and not np.isnan(lo) else 0)
-            text = format(val, args.fmt)
+            text = _label_text(val, args.fmt)
             if horizontal:
                 ax.annotate(
                     text, (reach, pos), xytext=(3 if up else -3, 0),
@@ -481,7 +497,15 @@ class BarCommand(BaseCommand):
                 ax.set_xlabel(cat_label if lowest else "")
                 ax.tick_params(axis="x", labelbottom=lowest)
         if groups:
+            # from the palette, not the first panel's bars, which may lack a group
+            from matplotlib.patches import Patch
+
+            handles = [
+                Patch(color=WONG_PALETTE[j % len(WONG_PALETTE)], label=str(g))
+                for j, g in enumerate(groups)
+            ]
             used[0].legend(
+                handles=handles,
                 title=args.groupcol,
                 fontsize="small",
                 title_fontsize="small",

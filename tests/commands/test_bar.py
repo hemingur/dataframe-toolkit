@@ -236,3 +236,27 @@ def test_ordered_first_appearance():
         "c",
     ]
     assert ordered(pd.Series([2, 1, 3]), ["3"], "--order") == [3, 2, 1]
+
+
+class TestReviewFixes:
+    def test_legend_colours_when_first_panel_lacks_a_group(self, tmp_path):
+        from matplotlib.colors import to_rgb
+
+        df = pd.DataFrame(
+            {"p": ["P1", "P2", "P2"], "c": ["a", "a", "a"], "g": ["g1", "g1", "g2"],
+             "v": [1.0, 2.0, 3.0]}
+        )  # fmt: skip
+        fig = _run(tmp_path, df, "-x", "c", "-y", "v", "-g", "g", "--subgraphcol", "p")
+        legend = fig.axes[0].get_legend()
+        colours = {
+            t.get_text(): to_rgb(h.get_facecolor())
+            for h, t in zip(legend.legend_handles, legend.get_texts(), strict=True)
+        }
+        p2 = {round(b[0], 3): b[2] for b in _bars(fig.axes[1])}
+        g1, g2 = (to_rgb(p2[k]) for k in sorted(p2))
+        assert colours == {"g1": g1, "g2": g2}
+
+    def test_fmt_d_on_fractions_names_the_option(self, tmp_path):
+        df = pd.DataFrame({"c": ["a"], "v": [1.5]})
+        with pytest.raises(ValueError, match="--fmt 'd'"):
+            _run(tmp_path, df, "-x", "c", "-y", "v", "--labels", "--fmt", "d")

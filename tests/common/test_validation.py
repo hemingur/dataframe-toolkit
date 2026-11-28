@@ -178,8 +178,9 @@ class TestSelectLiteralWarning:
         assert any("nonexistent" in r.message for r in caplog.records)
 
     def test_glob_miss_no_warning(self, sample_df, caplog):
-        # A glob pattern that matches nothing should NOT warn
-        args = self._printdf_args(select=["z*"])
+        # A glob pattern that matches nothing should NOT warn (another name
+        # matches: selecting nothing at all is an error)
+        args = self._printdf_args(select=["a", "z*"])
         with caplog.at_level(logging.WARNING):
             io.printdf(sample_df, args)
         assert not any("--select" in r.message for r in caplog.records)

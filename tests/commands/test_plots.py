@@ -931,3 +931,104 @@ class TestChiCommand:
                 ChiCommand().execute(_chi_args(fname, out, xcol=None))
         finally:
             os.unlink(fname)
+
+
+# ---------------------------------------------------------------------------
+# -g with --subgraphcol: a group keeps its colour in every panel
+# ---------------------------------------------------------------------------
+
+
+def _legend_colours(ax) -> dict:
+    """{legend label: RGB} for one panel."""
+    from matplotlib.colors import to_rgb
+
+    legend = ax.get_legend()
+    out = {}
+    for handle, text in zip(legend.legend_handles, legend.get_texts(), strict=True):
+        try:
+            colour = handle.get_facecolor()
+        except AttributeError:
+            colour = handle.get_color()
+        if hasattr(colour, "ndim") and colour.ndim == 2:
+            colour = colour[0]
+        out[text.get_text()] = to_rgb(colour)
+    return out
+
+
+@pytest.fixture
+def panel_groups():
+    """Panel P1 holds groups a, b; P2 holds b, c."""
+    rows = [
+        (p, g, x, x * (i + 1))
+        for i, (p, g) in enumerate([("P1", "a"), ("P1", "b"), ("P2", "b"), ("P2", "c")])
+        for x in (1.0, 2.0, 3.0)
+    ]
+    return pd.DataFrame(rows, columns=["p", "grp", "x", "y"])
+
+
+class TestGroupColoursAcrossPanels:
+    def _panels(self, monkeypatch, module, command, args):
+        figs = []
+        monkeypatch.setattr(
+            f"dftk.commands.{module}.save_or_show", lambda f, a: figs.append(f)
+        )
+        command.execute(args)
+        (fig,) = figs
+        return [ax for ax in fig.axes if ax.get_visible() and ax.get_legend()]
+
+    @pytest.mark.parametrize(
+        "module, command, make",
+        [
+            ("scat_cmd", ScatCommand(), _scat_args),
+            ("line_cmd", LineCommand(), _line_args),
+            ("hist_cmd", HistCommand(), _hist_args),
+        ],
+    )
+    def test_same_colour_in_every_panel(
+        self, panel_groups, monkeypatch, module, command, make
+    ):
+        fname = _tsv(panel_groups)
+        extra = dict(xcol="y") if module == "hist_cmd" else {}
+        try:
+            p1, p2 = self._panels(
+                monkeypatch, module, command,
+                make(fname, _png(), groupcol=["grp"], subgraphcol=["p"], **extra),
+            )  # fmt: skip
+        finally:
+            os.unlink(fname)
+        c1, c2 = _legend_colours(p1), _legend_colours(p2)
+        assert set(c1) == {"a", "b"} and set(c2) == {"b", "c"}
+        assert c1["b"] == c2["b"]
+        assert len({c1["a"], c1["b"], c2["c"]}) == 3
+
+
+class TestScatHexbinWeights:
+    def test_hexbin_fit_uses_the_weights(self):
+        x = np.array([1.0, 2, 3, 4, 1, 2, 3, 4])
+        y = np.array([1.0, 2, 3, 4, 3, 6, 9, 12])
+        w = np.array([1000.0] * 4 + [0.001] * 4)
+        ax = _draw(
+            pd.DataFrame({"x": x, "y": y, "w": w}),
+            fit="ols",
+            weights="w",
+            hexbin=True,
+            gridsize=5,
+        )
+        (line,) = ax.get_lines()
+        xs, ys = line.get_xdata(), line.get_ydata()
+        assert (ys[-1] - ys[0]) / (xs[-1] - xs[0]) == pytest.approx(1.0, abs=1e-3)
+
+
+class TestLineYciOutside:
+    def test_interval_not_containing_y_is_an_error(self):
+        df = pd.DataFrame(
+            {"x": [1.0, 2], "y": [1.0, 2], "lo": [0.5, 2.5], "hi": [1.5, 3.0]}
+        )
+        fname = _tsv(df)
+        try:
+            with pytest.raises(
+                ValueError, match=r"--yci lo,hi: the interval must contain y"
+            ):
+                LineCommand().execute(_line_args(fname, _png(), yci="lo,hi"))
+        finally:
+            os.unlink(fname)

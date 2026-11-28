@@ -308,3 +308,25 @@ def test_example_data_lambda_near_one():
     # most variants are null, as in a real scan
     data = simulate_gwas()
     assert gwas.inflation_lambda(neglogp_from_p(data["Pval"])) < 1.05
+
+
+class TestReviewFixes:
+    def test_infinite_mlogp_is_drawn_at_the_top(self, caplog):
+        df = pd.DataFrame({"m": [1.0, np.inf, 0.5, 400.0]})
+        with caplog.at_level(logging.WARNING):
+            y, _ = gwas.resolve_neglogp(df, mlogpcol="m")
+        assert y.tolist() == [1.0, 400.0, 0.5, 400.0]
+        assert "infinite" in caplog.text
+
+    def test_non_numeric_p_names_the_column(self):
+        df = pd.DataFrame({"Pval": ["0.1", "."]})
+        with pytest.raises(ValueError, match=r"Column 'Pval' \(--pcol\).*'\.'"):
+            gwas.resolve_neglogp(df, pcol="Pval")
+
+    def test_out_of_range_p_message_is_a_plain_number(self):
+        with pytest.raises(ValueError, match=r"\(e.g. 1.5\)"):
+            gwas.neglogp_from_p(np.array([0.5, 1.5]))
+
+    def test_m_and_mt_order_is_fixed(self):
+        assert gwas.chrom_order(["MT", "M", "1"]) == ["1", "M", "MT"]
+        assert gwas.chrom_order(["M", "MT", "1"]) == ["1", "M", "MT"]

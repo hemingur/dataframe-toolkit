@@ -395,6 +395,12 @@ def _draw_miami(ax, data: pd.DataFrame, layout, args):
         # signed: --ylim -20 40 caps the lower half at 20, the upper at 40
         tops[0] = float_or(args.ylim[1], tops[0])
         low = float_or(args.ylim[0], 0.0)
+        if low > 0:
+            raise ValueError(
+                f"--ylim {args.ylim[0]} {args.ylim[1]} with --miami: the first "
+                "value caps the lower half and must be negative (or 0 / "
+                f"'none'), e.g. --ylim -{low:g} {args.ylim[1]}"
+            )
         if low:
             tops[1] = abs(low)
 

@@ -768,3 +768,67 @@ class TestOptionColumns:
         args = Namespace(xcol="x", groupcol=["g", "h"], title="T", n=3, ylim=None)
         pick = option_columns(args, "extra", None)
         assert pick(["x", "y", "g", "h", "extra", "T"]) == ["x", "g", "h", "extra", "T"]
+
+
+class TestReviewFixes:
+    """Silent wrong output found in the 2026-11-28 review, now errors or right."""
+
+    def test_cast_numeric_text_to_int_refuses_fractions(self, capsys):
+        df = pd.DataFrame({"o": ["1.7", "2"]})
+        with pytest.raises(ValueError, match=r"non-whole numbers \(e.g. 1.7\)"):
+            _printdf(df, capsys, cast=["o:int"])
+
+    def test_cast_whole_numeric_text_to_int(self, capsys):
+        df = pd.DataFrame({"o": ["1.0", "2"]})
+        assert _printdf(df, capsys, cast=["o:int"]) == "o\n1\n2\n"
+
+    def test_cast_bool_with_missing_values_is_an_error(self, capsys):
+        df = pd.DataFrame({"n": [1.0, None]})
+        with pytest.raises(ValueError, match="missing values"):
+            _printdf(df, capsys, cast=["n:bool"])
+
+    def test_cast_bool_words(self, capsys):
+        df = pd.DataFrame({"b": ["yes", "No", "TRUE", "0"], "n": [0, 2, 1, 0]})
+        out = _printdf(df, capsys, cast=["b:bool", "n:bool"])
+        assert out.splitlines()[1:] == [
+            "True\tFalse", "False\tTrue", "True\tTrue", "False\tFalse"
+        ]  # fmt: skip
+
+    def test_cast_bool_other_text_is_an_error(self, capsys):
+        with pytest.raises(ValueError, match="'1.7' is not true/false"):
+            _printdf(pd.DataFrame({"o": ["1.7", "2"]}), capsys, cast=["o:bool"])
+
+    def test_bare_round_covers_every_float_type(self, monkeypatch):
+        seen = {}
+        monkeypatch.setattr(
+            "dftk.common.io._write_tsv", lambda df, *a, **k: seen.update(df=df)
+        )
+        df = pd.DataFrame(
+            {
+                "f32": pd.Series([1.23456], dtype="float32"),
+                "F": pd.array([1.23456], dtype="Float64"),
+            }
+        )
+        io.printdf(df, make_args(round=["2"]))
+        assert seen["df"]["f32"][0] == pytest.approx(1.23, abs=1e-6)
+        assert seen["df"]["F"][0] == 1.23
+
+    def test_select_matching_nothing_is_an_error(self, capsys):
+        df = pd.DataFrame({"a": [1], "b": [2]})
+        with pytest.raises(ValueError, match="--select zz: no column matches"):
+            _printdf(df, capsys, select=["zz"])
+
+    def test_move_onto_existing_column_is_an_error(self, capsys):
+        df = pd.DataFrame({"a": [1], "b": [2]})
+        with pytest.raises(ValueError, match="already a column 'b'"):
+            _printdf(df, capsys, move=["a:b"])
+
+    def test_move_other_one_first(self, capsys):
+        df = pd.DataFrame({"a": [1], "b": [2]})
+        assert _printdf(df, capsys, move=["b:b_old", "a:b"]) == "b\tb_old\n1\t2\n"
+
+    @pytest.mark.parametrize("value", ["a\tb", "a\nb"])
+    def test_tab_or_newline_in_tsv_is_an_input_error(self, capsys, value):
+        df = pd.DataFrame({"id": [1], "note": [value]})
+        with pytest.raises(ValueError, match="column 'note' has a value with a tab"):
+            _printdf(df, capsys)

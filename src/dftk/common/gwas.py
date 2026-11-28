@@ -98,7 +98,7 @@ def neglogp_from_p(p: pd.Series | np.ndarray) -> np.ndarray:
     if bad.any():
         raise ValueError(
             f"{int(bad.sum())} p-values are outside [0, 1] "
-            f"(e.g. {p[bad][0]!r}); is this a p-value column?"
+            f"(e.g. {float(p[bad][0])}); is this a p-value column?"
         )
     zero = p == 0
     with np.errstate(divide="ignore"):
@@ -206,11 +206,48 @@ def resolve_neglogp(
     column holding each row's degrees of freedom.
     """
     kind, col = p_source(data, pcol, mlogpcol, chi2col)
+    values = _numeric_column(
+        data, col, {"p": "--pcol", "mlogp": "--mlogpcol"}.get(kind, "--chi2col")
+    )
     if kind == "p":
-        return neglogp_from_p(data[col]), col
+        return neglogp_from_p(values), col
     if kind == "mlogp":
-        return check_neglogp(data[col], col), col
-    return neglogp_from_chi2(data[col], _chi2_df(data, chi2df)), col
+        return _cap_infinite(check_neglogp(values, col), col), col
+    return _cap_infinite(neglogp_from_chi2(values, _chi2_df(data, chi2df)), col), col
+
+
+def _numeric_column(data: pd.DataFrame, col: str, option: str) -> np.ndarray:
+    """The column as floats; text that isn't a number is an input error."""
+    s = data[col]
+    if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+        return s.to_numpy(dtype=float, na_value=np.nan)
+    num = pd.to_numeric(s, errors="coerce")
+    bad = s[num.isna() & s.notna()]
+    if len(bad):
+        raise ValueError(
+            f"Column {col!r} ({option}) has values that are not numbers "
+            f"(e.g. {bad.iloc[0]!r}); filter them out first, e.g. "
+            f'--prequery "{col} != {bad.iloc[0]!r}"'
+        )
+    return num.to_numpy(dtype=float, na_value=np.nan)
+
+
+def _cap_infinite(neglogp: np.ndarray, col: str) -> np.ndarray:
+    """An infinite -log10(p) is the strongest result, not a missing one: draw
+    it at the top, with a warning, as p = 0 is."""
+    inf = np.isposinf(neglogp)
+    if inf.any():
+        finite = neglogp[np.isfinite(neglogp)]
+        top = max(MAX_NEGLOGP_FROM_P, float(finite.max()) if finite.size else 0.0)
+        neglogp = neglogp.copy()
+        neglogp[inf] = top
+        logger.warning(
+            "%d values in %r are infinite; drawn at -log10(p) = %.1f.",
+            int(inf.sum()),
+            col,
+            top,
+        )
+    return neglogp
 
 
 def needed_columns(names: list[str], args, position: bool = True) -> list[str] | None:
@@ -325,7 +362,7 @@ def chrom_sort_key(label: str) -> tuple:
     if label.isdigit():
         return (0, int(label), "")
     if label in _SEX_MITO:
-        return (1, _SEX_MITO[label], "")
+        return (1, _SEX_MITO[label], label)
     return (2, 0, label)
 
 

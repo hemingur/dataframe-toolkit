@@ -13,47 +13,60 @@ Review recently written or modified code in the dftk project against the convent
 
 ## Project Conventions You Must Enforce
 
+CLAUDE.md is the source of truth: read it at the start of every review. The
+rules below are the ones most often broken; if CLAUDE.md and this list
+disagree, follow CLAUDE.md and say so in the review.
+
 ### Project Structure
-- Each subcommand lives in `src/dftk/commands/<name>_cmd.py`
-- All commands inherit from `BaseCommand` (name, help, add_arguments, execute)
-- Commands must be registered as a `("<name>", "<name>_cmd:<ClassName>")` entry in `COMMAND_GROUPS` in `commands/__init__.py` (not imported there — commands load lazily)
-- Shared utilities belong in `src/dftk/common/` (io.py, plot.py, stats.py, seq.py)
+- Each subcommand lives in `src/dftk/commands/<name>_cmd.py` and inherits `BaseCommand` (name, help, add_arguments, execute)
+- Registered as a `("<name>", "<name>_cmd:<ClassName>")` entry in `COMMAND_GROUPS` in `commands/__init__.py`, not imported there (commands load lazily; `tests/commands/test_registry.py`)
+- Shared utilities belong in `src/dftk/common/` (io.py, plot.py, stats.py, gwas.py, ...)
 - Tests go in `tests/commands/test_<name>.py` or `tests/common/test_<name>.py`
 
+### Is it needed at all?
+- Before a new command or option, check whether an existing option, `query --sql`, `eval -f`, or a standard shell tool already does it. If a one-liner does, the change should document the one-liner (help, README or SKILL.md) instead. Flag new features that duplicate one (e.g. counts in a plot when `stat`/`pivot` already count).
+
 ### Standard I/O Pattern
-Every data-transform command must follow:
-```python
-def execute(self, args):
-    df = io.read(args)
-    # ... transform df ...
-    io.printdf(df, args)
-```
-- `add_arguments` must call `io.parser_read(parser)` and `io.parser_output(parser)`
-- Commands that do not transform data (e.g. `annotate`) are the only exception
+- Data-transform commands: `self.add_io_arguments(parser)` (= `io.parser_read` + `io.parser_output`), `df = io.read(args)`, `io.printdf(df, args)`
+- Plots and other read-only commands: `self.add_read_arguments(parser)` and `io.read(args, columns=option_columns(args, ...))`, so only the parquet columns the options name are read. Every column an option names (including two-column options such as `--yci LO,HI`) must reach `option_columns`; a new plot needs a case in `tests/commands/test_plot_columns.py`. Commands that need columns no option names may read everything.
+- Commands that don't read a table (e.g. `annotate`, `skill`, `completion`) are exceptions
+- Input errors raise `ValueError` with a message that names the option and says what to do; no tracebacks for user mistakes
+
+### Interfaces other packages use (frozen)
+- `BaseCommand` (`name`, `help`, `add_arguments`, `execute`, `add_io_arguments`), `io.read`, `io.printdf`, `check_cols`, `DFTK_TMPDIR`, the argument names `parser_read`/`parser_output` put on `args`, the `-o` parquet pipe, the shared output option names, `ValueError` → "Input error", and `dftk fit`'s first columns `tag variable marker effect`
+- A change to any of these is blocking unless it has a deprecation step (old name kept for a release) and a CHANGELOG note; `tests/test_public_api.py` must still pass
+- A new output option must not risk a prefix clash with options outside packages define (e.g. `-t/--table`)
+
+### Help text and docs
+- Epilog examples: exactly one plain `dftk <command> data.tsv ...` example; all others use `dftk dataset <name> -o | dftk <command> ...` (or `dftk randvar`), preferring tips, diamonds, penguins, iris
+- No `...` marker in examples (zsh expands it). Non-raw epilog strings need `\\` for a shell line continuation (`tests/test_help_examples.py` catches it)
+- Every example must have been run; say so if you can't tell
+- A new command is listed in `src/dftk/skills/dftk/SKILL.md` (`tests/test_skill.py`), README's command table, and the CHANGELOG `[Unreleased]` section; renamed options are updated in skill examples
+
+### Imports
+- No scipy / statsmodels / matplotlib / seaborn at module level in `common/*.py` modules that light commands use (`io.py`, `seq.py`); in a command that needs one only for some options, import it inside the function (`tests/test_cli.py::TestLazyImportsCLI`)
 
 ### TSV / NaN Conventions
 - `io.printdf` writes NaN as empty string (trailing tab)
 - Tests that parse TSV output must convert `""` → `float("nan")` when checking numeric values
 
 ### groupby Keys
-- Always use `df.groupby(["col"])` with a list, even for a single column — this ensures tuple keys are consistent on both sides of a join
+- Use `df.groupby(["col"])` with a list, even for a single column, so tuple keys match on both sides
 
 ### Code Style
-- Python 3.12+ features and idioms are acceptable
-- Run `uv run ruff check .` for linting and `uv run ruff format .` for formatting
-- Line length: 88 characters
-- No comments that describe *what* the code does — only *why* (non-obvious constraints, workarounds, subtle invariants)
-- No multi-paragraph docstrings; one short line max
+- Python 3.12+; `uv run ruff check .` and `uv run ruff format --check .`; line length 88
+- Comments explain *why* (constraints, workarounds, invariants), not *what*
+- Docstrings: short and to the point; a module docstring may explain the command
 
 ### eval_cmd Special Functions
-When reviewing `eval_cmd.py`, verify that new special functions are dispatched correctly via `_FrameFunc` or `_WhereFunc` if they need the full DataFrame, and via the scalar path otherwise.
+When reviewing `eval_cmd.py` / `common/evalfuncs.py`, verify that new special functions that need the full DataFrame dispatch via `_FrameFunc` or `_WhereFunc`, and that mistakes whatever the column types raise `FormulaMistake`.
 
 ## Review Process
 
 1. **Identify scope**: Determine which files were recently changed. If not told explicitly, ask or infer from context. Focus on changed files.
 2. **Read the files**: Use your file-reading tools to examine each relevant file in full.
 3. **Check each convention systematically**: Go through every applicable rule from CLAUDE.md and verify compliance.
-4. **Assess completeness**: When a new subcommand is added, verify all steps are present — `<name>_cmd.py` created, registered in `COMMAND_GROUPS` in `commands/__init__.py`, and tests in `tests/commands/test_<name>.py`.
+4. **Assess completeness**: When a new subcommand is added, go through the completeness checklist below. Run `uv run pytest -q` and `uv run ruff check .` if you can, and report the result.
 5. **Produce structured feedback**: Organize findings by severity and category.
 
 ## Output Format
@@ -79,11 +92,14 @@ Optional improvements for clarity, robustness, or alignment with project style.
 If a new subcommand was added, explicitly check off:
 - [ ] `<name>_cmd.py` created in `src/dftk/commands/`
 - [ ] Registered in `COMMAND_GROUPS` in `commands/__init__.py` (`"<name>_cmd:<ClassName>"`, no import)
-- [ ] No heavy (scipy/statsmodels/matplotlib) imports added to modules that light commands import
-- [ ] `io.parser_read(parser)` called in `add_arguments`
-- [ ] `io.parser_output(parser)` called in `add_arguments`
-- [ ] `io.read(args)` / `io.printdf(df, args)` used in `execute`
-- [ ] Tests in `tests/commands/test_<name>.py` using `make_args`
+- [ ] No existing option or one-liner already does it
+- [ ] No heavy (scipy/statsmodels/matplotlib/seaborn) imports added to modules that light commands import
+- [ ] Transform: `add_io_arguments`, `io.read(args)`, `io.printdf(df, args)`; plot: `add_read_arguments`, `io.read(args, columns=option_columns(...))` and a `test_plot_columns.py` case
+- [ ] Input errors are `ValueError`s that name the option
+- [ ] Epilog: one `data.tsv` example, the rest `dftk dataset ... -o |`, all run
+- [ ] Listed in SKILL.md, README and CHANGELOG
+- [ ] No change to the frozen interfaces (or a deprecation step + CHANGELOG note)
+- [ ] Tests in `tests/commands/test_<name>.py` (`make_args` for unit-level calls)
 
 ## Behavioral Rules
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- `scat`, `line` and `hist` with `-g` and `--subgraphcol`: a group now has the same colour in every panel (each panel used to restart the colour cycle, so a group missing from one panel shifted the others' colours).
+- `bar`: the legend shows the right colours when a group has no bars in the first panel.
+- `scat --hexbin --fit -w COL` now fits with the weights (it fitted OLS).
+- `--cast COL:int` on numbers stored as text (`'1.7'`) no longer truncates: non-whole numbers are an error, as for a float column.
+- `--cast COL:bool` no longer turns missing values and any text into True: missing values are an error, text must be true/false, yes/no or 1/0.
+- A bare `--round N` now rounds every float column, also float32 and nullable `Float64` (only float64 before).
+- `manhattan`, `qq`, `locus`: an infinite `--mlogpcol` (or chi-squared) value is drawn at the top with a warning instead of being left out as "no p-value"; a p-value column with text in it (`.`, `NA` as text) names the column; `M` and `MT` chromosomes sort the same way every run.
+- `qq -g` with groups of different sizes draws a band per group, in its colour (one band, for the largest group, was too narrow for the smaller ones).
+- `dftk skill install --dir DIR` no longer rewrites the completion scripts in your home folder.
+
+### Changed
+- Errors instead of wrong output: `--select` that matches no column (it printed empty lines); `--move OLD:NEW` onto an existing column (it made two columns with one name); `manhattan --miami --ylim LO HI` with a positive LO (only a negative LO caps the lower half); a text value with a tab or line break in TSV output, e.g. from `append -c` (a traceback before); `bar --fmt d` on fractions and `line --yci` with an interval that doesn't contain y now name the option.
+- `append` help: put `--timestamp` after the file name, and give a file (or `< /dev/null`) in jobs whose stdin is an open, empty pipe.
+
 ## [0.31.0] — 2026-11-28
 
 ### Added

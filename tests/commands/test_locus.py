@@ -212,6 +212,7 @@ class TestErrors:
         with pytest.raises(ValueError, match="2 chromosomes") as e:
             _run(tmp_path, df)
         assert "Chr == 7 and pos >= 500000 and pos <= 1500000" in str(e.value)
+        assert "..." not in str(e.value)  # zsh expands it
 
     def test_unknown_lead(self, tmp_path, region):
         with pytest.raises(ValueError, match="rs99"):
