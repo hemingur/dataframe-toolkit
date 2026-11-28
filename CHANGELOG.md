@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.31.1] - 2026-11-28
 
 ### Fixed
 - `scat`, `line` and `hist` with `-g` and `--subgraphcol`: a group now has the same colour in every panel (each panel used to restart the colour cycle, so a group missing from one panel shifted the others' colours).
