@@ -341,7 +341,9 @@ STATUS LOGS (--inplace)
 jobs can write to the same log: the file's directory is locked while each row
 is written.  --timestamp [COL] adds the local time as ISO 8601 text
 (2026-11-09T19:13:57; a timestamp in .parquet), and --strict
-refuses columns the file doesn't have, so a typo can't start a new one:
+refuses columns the file doesn't have, so a typo can't start a new one.
+Put --timestamp after the file name: it takes an optional column name, so
+"--timestamp runs.tsv" would read runs.tsv as that name.
 
   dftk append runs.tsv --inplace -c step=align -c status=ok --timestamp
   dftk append runs.tsv --inplace -c step=call -c status=ok --timestamp --strict
@@ -351,6 +353,11 @@ Read it back with query --sql:
 
   dftk append runs.jsonl --inplace -c step=align -c reads=48213 --timestamp
   dftk query --sql "SELECT * FROM 'runs.jsonl'"
+
+Without a DATAFILE, append reads a table piped in on stdin, or starts a new
+one when there is none.  In a job whose stdin is an open pipe with no data
+(some cron or workflow setups) it waits for that pipe: give the file, or
+add < /dev/null.
 
 A row whose columns are all in a TSV header, and any .jsonl row, is written
 as one more line; a new column, or a .parquet file, rewrites the file.  For
@@ -394,7 +401,8 @@ class AppendCommand(BaseCommand):
             default=None,
             metavar="COL",
             help="Add the current local time, to the second, as ISO 8601 text "
-            "(2026-11-09T19:13:57) (column: timestamp).",
+            "(2026-11-09T19:13:57) (column: timestamp).  Put it after "
+            "DATAFILE, or the file name is taken as COL.",
         )
         g.add_argument(
             "--fill",
