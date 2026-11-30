@@ -4,7 +4,7 @@ version = "0.31.1"
 description = "A command-line toolkit for DataFrame analysis and manipulation"
 readme = "README.md"
 authors = [
-    { name = "Gunnar Pálsson", email = "hemingur@gmail.com" }
+    { name = "Gunnar Pálsson", email = "1155380+hemingur@users.noreply.github.com" }
 ]
 license = { text = "MIT" }
 keywords = ["dataframe", "statistics", "data analysis", "CLI", "TSV", "pandas"]
