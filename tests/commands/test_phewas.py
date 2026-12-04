@@ -221,6 +221,7 @@ class TestNumbers:
         # Labelled strongest first; numbered by x: AF, CAD (Heart), Cataract (Eye)
         number = {t.get_text(): t.xy[0] for t in ax.texts}
         assert sorted(number, key=number.get) == ["1", "2", "3"]
+        assert {t.get_fontweight() for t in ax.texts} == {"bold"}
         key = self._key(capsys)
         assert list(key.columns) == ["number", "category", "phenotype", "Pval", "beta"]
         assert list(key["phenotype"]) == ["AF", "CAD", "Cataract"]

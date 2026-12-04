@@ -373,6 +373,7 @@ def _draw(
                 ha="right" if near_edge else "left",
                 va="bottom",
                 fontsize="small",
+                fontweight="bold" if numbers is not None else "normal",
                 zorder=5,
                 annotation_clip=False,
             )

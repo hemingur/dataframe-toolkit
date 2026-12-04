@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `phewas --labelnumbers`: the numbers are bold.
+
 ## [0.31.1] - 2026-11-28
 
 ### Fixed
