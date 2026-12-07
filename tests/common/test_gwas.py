@@ -330,3 +330,19 @@ class TestReviewFixes:
     def test_m_and_mt_order_is_fixed(self):
         assert gwas.chrom_order(["MT", "M", "1"]) == ["1", "M", "MT"]
         assert gwas.chrom_order(["M", "MT", "1"]) == ["1", "M", "MT"]
+
+
+class TestFormatP:
+    @pytest.mark.parametrize(
+        "neglogp, text",
+        [
+            (2.0, "0.01"),
+            (-np.log10(4.26e-12), "4.26e-12"),
+            (400.0, "1e-400"),
+            (400 - np.log10(2.5), "2.5e-400"),
+            (np.inf, "0"),
+            (np.nan, ""),
+        ],
+    )
+    def test_text(self, neglogp, text):
+        assert gwas.format_p(neglogp) == text

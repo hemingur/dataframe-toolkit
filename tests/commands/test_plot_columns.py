@@ -103,6 +103,7 @@ def _run(command, path, tmp_path, *argv):
             ["--chi2col", "CHISQ", "--chi2df", "k", "--miami", "study"],
             {"CHR", "BP", "CHISQ", "k", "study"},
         ),
+        (ManhattanCommand(), ["--labelcol", "unused"], {"CHR", "BP", "P", "unused"}),
         (QqCommand(), [], {"P"}),
         (QqCommand(), ["--mlogpcol", "a", "-g", "study"], {"a", "study"}),
         (
