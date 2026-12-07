@@ -601,6 +601,63 @@ def make_grouplabel(
 
 
 # ---------------------------------------------------------------------------
+# Point labels (manhattan, phewas)
+# ---------------------------------------------------------------------------
+
+_LABEL_GID = "dftk-point-label"
+
+
+def point_label(ax, text: str, xy, below: bool = False, bold: bool = False):
+    """Label a point: right of it, above it (*below*: under it, for a
+    Miami plot's lower half).  place_point_labels moves it later."""
+    return ax.annotate(
+        text,
+        xy,
+        xytext=(4, -4 if below else 4),
+        textcoords="offset points",
+        ha="left",
+        va="top" if below else "bottom",
+        fontsize="small",
+        fontweight="bold" if bold else "normal",
+        zorder=5,
+        annotation_clip=False,
+        gid=_LABEL_GID,
+    )
+
+
+def place_point_labels(fig, ax) -> None:
+    """Fit the point_label texts of *ax*, once the layout is final.
+
+    A label that runs past the right edge of the axes goes to the left of
+    its point, right-justified (unless that runs further past the left
+    edge).  Then labels that overlap one placed before them move down
+    until they don't, so the strongest hits, labelled first, stay put.
+    """
+    renderer = fig.canvas.get_renderer()
+    edge = ax.get_window_extent(renderer)
+    texts = [t for t in ax.texts if t.get_gid() == _LABEL_GID]
+    for text in texts:
+        right = text.get_window_extent(renderer).x1 - edge.x1
+        if right <= 0:
+            continue
+        dx, dy = text.xyann
+        text.set_ha("right")
+        text.xyann = (-dx, dy)
+        if edge.x0 - text.get_window_extent(renderer).x0 > right:
+            text.set_ha("left")
+            text.xyann = (dx, dy)
+    placed = []
+    for text in texts:
+        for _ in range(40):
+            box = text.get_window_extent(renderer)
+            if not any(box.overlaps(p) for p in placed):
+                break
+            dx, dy = text.xyann
+            text.xyann = (dx, dy - box.height * 72 / fig.dpi * 0.5)
+        placed.append(text.get_window_extent(renderer))
+
+
+# ---------------------------------------------------------------------------
 # Save / show
 # ---------------------------------------------------------------------------
 

@@ -364,3 +364,129 @@ class TestMiamiPositiveLow:
     def test_positive_low_ylim_is_an_error(self, tmp_path, scan):
         with pytest.raises(ValueError, match="must be negative"):
             _run(tmp_path, scan, "--miami", "study", "--ylim", "5", "30")
+
+
+@pytest.fixture
+def genes():
+    """Two hits on chromosome 1 named G1 (one label, at the stronger), one
+    on 2 named G2, and G1 again on 2 (a second label: other chromosome)."""
+    return pd.DataFrame(
+        {
+            "CHROM": ["1", "1", "1", "2", "2", "2"],
+            "BP": [100, 200, 300, 100, 200, 300],
+            "Pval": [1e-9, 1e-12, 0.5, 1e-20, 0.3, 1e-3],
+            "gene": ["G1", "G1", " ", "G2", np.nan, "G1"],
+            "study": ["a", "a", "a", "a", "b", "b"],
+        }
+    )
+
+
+def _labels(fig):
+    """{text: (x, y of the point)} of the point labels on every axes."""
+    return {
+        t.get_text(): tuple(t.xy) for ax in fig.axes for t in ax.texts
+        if t.get_gid() == "dftk-point-label"
+    }  # fmt: skip
+
+
+def _table(capsys):
+    import io
+
+    return pd.read_csv(io.StringIO(capsys.readouterr().out), sep="\t", dtype=str)
+
+
+class TestLabels:
+    def test_one_label_per_text_and_chromosome(self, tmp_path, genes, capsys):
+        fig = _run(tmp_path, genes, "--labelcol", "gene")
+        texts = [t.get_text() for t in fig.axes[0].texts]
+        assert sorted(texts) == ["G1", "G1", "G2"]
+        table = _table(capsys)
+        assert list(table.columns) == ["CHROM", "BP", "gene", "Pval"]
+        # left to right; G1 on chromosome 1 at its stronger variant
+        assert table.values.tolist() == [
+            ["1", "200", "G1", "1e-12"],
+            ["2", "100", "G2", "1e-20"],
+            ["2", "300", "G1", "0.001"],
+        ]
+
+    def test_strongest_labelled_first(self, tmp_path, genes):
+        fig = _run(tmp_path, genes, "--labelcol", "gene")
+        ys = [t.xy[1] for t in fig.axes[0].texts]
+        assert ys == sorted(ys, reverse=True)
+
+    def test_labelled_points_survive_thinning(self, tmp_path, scatters):
+        rng = np.random.default_rng(1)
+        n = 20000
+        df = pd.DataFrame(
+            {
+                "Chr": "1",
+                "pos": np.arange(n),
+                "Pval": rng.uniform(0.5, 1, n),
+                "lbl": "",
+            }
+        )
+        df.loc[[7, 13], "lbl"] = ["weak1", "weak2"]
+        _run(tmp_path, df, "--labelcol", "lbl")
+        drawn = set(np.concatenate([x for x, _, _ in scatters]).astype(int))
+        assert len(drawn) < n and {7, 13} <= drawn
+
+    def test_numbers_left_to_right_and_bold(self, tmp_path, genes, capsys):
+        fig = _run(tmp_path, genes, "--labelcol", "gene", "--labelnumbers")
+        texts = fig.axes[0].texts
+        by_x = sorted(texts, key=lambda t: t.xy[0])
+        assert [t.get_text() for t in by_x] == ["1", "2", "3"]
+        assert {t.get_fontweight() for t in texts} == {"bold"}
+        table = _table(capsys)
+        assert list(table.columns) == ["number", "CHROM", "BP", "gene", "Pval"]
+        assert list(table["number"]) == ["1", "2", "3"]
+
+    def test_per_panel_and_same_number_per_position(self, tmp_path, genes, capsys):
+        df = pd.concat([genes.assign(set="x"), genes.assign(set="y")])
+        fig = _run(
+            tmp_path, df, "--labelcol", "gene", "--labelnumbers",
+            "--subgraphcol", "set",
+        )  # fmt: skip
+        assert [len(ax.texts) for ax in fig.axes] == [3, 3]
+        table = _table(capsys)
+        assert list(table.columns[:2]) == ["number", "set"]
+        assert list(table["number"]) == ["1", "1", "2", "2", "3", "3"]
+
+    def test_miami_lower_labels_below(self, tmp_path, genes, capsys):
+        fig = _run(tmp_path, genes, "--labelcol", "gene", "--miami", "study")
+        upper, lower = fig.axes
+        up = [t for t in upper.texts if t.get_gid() == "dftk-point-label"]
+        down = [t for t in lower.texts if t.get_gid() == "dftk-point-label"]
+        assert sorted(t.get_text() for t in up) == ["G1", "G2"]
+        assert [t.get_text() for t in down] == ["G1"]
+        assert down[0].get_va() == "top" and down[0].xyann[1] < 0
+        assert list(_table(capsys)["study"]) == ["a", "a", "b"]
+
+    def test_long_label_at_right_edge_goes_left(self, tmp_path, genes):
+        df = genes.copy()
+        df.loc[5, "gene"] = "A_VERY_LONG_NAME_AT_THE_RIGHT_EDGE"
+        fig = _run(tmp_path, df, "--labelcol", "gene", "--size", "6x3")
+        ax = fig.axes[0]
+        side = {t.get_text(): t.get_ha() for t in ax.texts}
+        assert side == {"G1": "left", "G2": "left", df.loc[5, "gene"]: "right"}
+
+    def test_no_labels_nothing_on_stdout(self, tmp_path, genes, capsys, caplog):
+        with caplog.at_level(logging.INFO):
+            fig = _run(tmp_path, genes.assign(gene=""), "--labelcol", "gene")
+        assert len(fig.axes[0].texts) == 0 and capsys.readouterr().out == ""
+        assert "no labels" in caplog.text
+
+    def test_many_labels_warn(self, tmp_path, caplog):
+        df = pd.DataFrame(
+            {"Chr": "1", "pos": np.arange(60), "Pval": 1e-3, "lbl": np.arange(60)}
+        )
+        with caplog.at_level(logging.WARNING):
+            _run(tmp_path, df, "--labelcol", "lbl")
+        assert "60 labels will crowd" in caplog.text
+
+    def test_missing_label_column(self, tmp_path, genes):
+        with pytest.raises(ValueError, match="nosuch"):
+            _run(tmp_path, genes, "--labelcol", "nosuch")
+
+    def test_numbers_need_labelcol(self, tmp_path, genes):
+        with pytest.raises(ValueError, match="--labelnumbers needs --labelcol"):
+            _run(tmp_path, genes, "--labelnumbers")

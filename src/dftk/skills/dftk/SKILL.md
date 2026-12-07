@@ -171,14 +171,15 @@ correlogram is `corr --all -o | heatmap -x col1 -y col2 -v correlation
 `Chr`, `pos`, `Pval` by default, `--chi2col COL` when p underflows to 0,
 `--sig`/`--suggestive` lines, points with p > 0.01 thinned, `--logy` log
 scale above 10, `--miami COL [UPPER LOWER]` two scans, the second upside
-down below it), `qq` (QQ plot of p-values with a 95 % band and the genomic inflation
+down below it, `--labelcol COL` labels variants with text in COL, once per
+text and chromosome, the labelled variants on stdout, `--labelnumbers`), `qq` (QQ plot of p-values with a 95 % band and the genomic inflation
 lambda; same p-value options, `-g` one curve and lambda per group, `--logy`),
 `locus` (one region, cut out with `query` first: -log10(p) by position, `--ldcol r2`
 colours by LD with the lead, `--lead`/`--label` take an ID or `chr6:32600000`),
 `phewas` (-log10(p) per phenotype grouped by `category`, labels from `phenotype`;
-`--betacol beta` triangles up/down by sign, Bonferroni line by default, hits labelled;
-`--labelpercat 1` one label per category, `--labelnumbers` numbers with the key on
-stdout (`> key.tsv`); categories equally wide unless `--catwidth count`;
+`--betacol beta` triangles up/down by sign, Bonferroni line by default, hits labelled
+and listed on stdout (`> labels.tsv`); `--labelpercat 1` one label per category,
+`--labelnumbers` numbers, with them in that list as the key; categories equally wide unless `--catwidth count`;
 `--subgraphcol MODEL` stacks one panel per burden model or gene, same x, one y axis,
 Bonferroni per panel),
 `forest` (estimates with intervals, one row each, file order top to bottom:

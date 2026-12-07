@@ -202,6 +202,20 @@ class TestLabels:
         ax = _run(tmp_path, results, "--labelpercat", "1", "--label", "1")
         assert [t.get_text() for t in ax.texts] == ["Cataract"]
 
+    def test_long_label_at_right_edge_goes_left(self, tmp_path, results):
+        """A label that would run past the right edge is right-justified
+        to the left of its point; the others stay to the right."""
+        df = results.copy()
+        df.loc[4, "phenotype"] = "A rather long phenotype name near the edge"
+        ax = _run(tmp_path, df, "--size", "5x4")
+        side = {t.get_text(): t.get_ha() for t in ax.texts}
+        assert side[df.loc[4, "phenotype"]] == "right"
+        assert side["AF"] == "left"
+        renderer = ax.figure.canvas.get_renderer()
+        edge = ax.get_window_extent(renderer)
+        for t in ax.texts:
+            assert t.get_window_extent(renderer).x1 <= edge.x1 + 1
+
     def test_bad_label_per_category(self, tmp_path, results):
         with pytest.raises(ValueError, match="--labelpercat must be 1 or more"):
             _run(tmp_path, results, "--labelpercat", "0")
@@ -221,6 +235,7 @@ class TestNumbers:
         # Labelled strongest first; numbered by x: AF, CAD (Heart), Cataract (Eye)
         number = {t.get_text(): t.xy[0] for t in ax.texts}
         assert sorted(number, key=number.get) == ["1", "2", "3"]
+        assert {t.get_fontweight() for t in ax.texts} == {"bold"}
         key = self._key(capsys)
         assert list(key.columns) == ["number", "category", "phenotype", "Pval", "beta"]
         assert list(key["phenotype"]) == ["AF", "CAD", "Cataract"]
@@ -246,11 +261,22 @@ class TestNumbers:
             ax = _run(tmp_path, results, "--labelnumbers", "--sig", "1e-30")
         assert len(ax.texts) == 0
         assert capsys.readouterr().out == ""
-        assert "no phenotype above the line" in caplog.text
+        assert "No phenotype above the line" in caplog.text
 
-    def test_without_option_nothing_on_stdout(self, tmp_path, results, capsys):
-        _run(tmp_path, results)
-        assert capsys.readouterr().out == ""
+    def test_names_listed_without_numbers(self, tmp_path, results, capsys):
+        """Without --labelnumbers the labelled phenotypes are still listed,
+        strongest first, with no number column."""
+        _run(tmp_path, results, "--betacol", "beta")
+        key = self._key(capsys)
+        assert list(key.columns) == ["category", "phenotype", "Pval", "beta"]
+        assert list(key["phenotype"]) == ["Cataract", "AF", "CAD"]
+
+    def test_p_below_double_range(self, tmp_path, results, capsys):
+        """-log10(p) of 400 is listed as 1e-400, not 0."""
+        df = results.assign(mlogp=-np.log10(results["Pval"])).drop(columns="Pval")
+        df.loc[4, "mlogp"] = 400.0
+        _run(tmp_path, df, "--mlogpcol", "mlogp")
+        assert capsys.readouterr().out.splitlines()[1].split("\t")[2] == "1e-400"
 
 
 class TestColumns:
