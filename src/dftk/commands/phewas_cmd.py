@@ -31,6 +31,8 @@ from dftk.common.plot import (
     apply_style,
     make_figure,
     make_grouplabel,
+    place_point_labels,
+    point_label,
     save_or_show,
     subgraph_groups,
     subgraph_layout,
@@ -78,9 +80,11 @@ phenotypes above it are labelled, the strongest first, at most --label N
 of them (default 10; 0 for none); labels that would overlap are moved
 down.  --labelpercat K labels at most K per category, so several strong
 hits in one category (variations of one phenotype) don't take every
-label.  --labelnumbers writes numbers, 1, 2, ... left to right, instead of
-long names, and the key (number, category, phenotype, Pval, and the
---betacol and --subgraphcol values) on stdout as TSV, for a caption.
+label.  Labels too long for the room on the right go to the left of their
+point.  The labelled phenotypes are written to stdout as TSV (category,
+phenotype, Pval, and the --betacol and --subgraphcol values).
+--labelnumbers writes numbers, 1, 2, ... left to right, instead of long
+names, and adds them to that table as the key for a caption.
 
 One row per phenotype: several tests of a phenotype (e.g. heterozygous and
 homozygous carriers) would stand side by side; pick one with query, or
@@ -261,29 +265,32 @@ def write_key(
     panels: list[pd.DataFrame],
     xs: list[np.ndarray],
     picks: list[list[int]],
-    numbers: dict[float, int],
+    numbers: dict[float, int] | None,
     args,
 ) -> None:
-    """The --labelnumbers key on stdout: number, panel columns, category,
-    phenotype, Pval (and --betacol), in number order."""
+    """The labelled phenotypes on stdout as TSV: number (with
+    --labelnumbers), panel columns, category, phenotype, Pval (and
+    --betacol); in number order, else strongest first per panel."""
     import sys
 
     rows = []
     for panel, x, pick in zip(panels, xs, picks, strict=True):
         for i in pick:
-            row = {"number": numbers[float(x[i])]}
+            row = {"number": numbers[float(x[i])]} if numbers is not None else {}
             for col in args.subgraphcol or []:
                 row[col] = panel[col].iloc[i]
             row[args.catcol] = panel["_cat"].iloc[i]
             row[args.labelcol] = panel["_label"].iloc[i]
-            row["Pval"] = f"{10 ** -panel['_y'].iloc[i]:.3g}"
+            row["Pval"] = gwas.format_p(panel["_y"].iloc[i])
             if args.betacol:
                 row[args.betacol] = panel[args.betacol].iloc[i]
             rows.append(row)
     if not rows:
-        logger.info("--labelnumbers: no phenotype above the line to number")
+        logger.info("No phenotype above the line to label")
         return
-    key = pd.DataFrame(rows).sort_values("number", kind="stable")
+    key = pd.DataFrame(rows)
+    if numbers is not None:
+        key = key.sort_values("number", kind="stable")
     key.to_csv(sys.stdout, sep="\t", index=False)
 
 
@@ -357,26 +364,12 @@ def _draw(
             zorder=1,
         )
 
-    if len(labels):
-        right = x.max() - 0.15 * (x.max() - x.min())
-        for i in labels:
-            near_edge = x[i] > right  # label to the left, inside the axes
-            text = (
-                str(numbers[float(x[i])]) if numbers is not None
-                else data["_label"].iloc[i]
-            )  # fmt: skip
-            ax.annotate(
-                text,
-                (x[i], min(y[i], hi)),
-                xytext=(-4 if near_edge else 4, 4),
-                textcoords="offset points",
-                ha="right" if near_edge else "left",
-                va="bottom",
-                fontsize="small",
-                fontweight="bold" if numbers is not None else "normal",
-                zorder=5,
-                annotation_clip=False,
-            )
+    for i in labels:
+        text = (
+            str(numbers[float(x[i])]) if numbers is not None
+            else data["_label"].iloc[i]
+        )  # fmt: skip
+        point_label(ax, text, (x[i], min(y[i], hi)), bold=numbers is not None)
 
     if legend and args.betacol and (sign != 0).any():
         from matplotlib.lines import Line2D
@@ -413,21 +406,6 @@ def _draw(
     ax.set_ylabel(
         (args.ylabel if args.ylabel is not None else default_ylabel) if ylabel else ""
     )
-
-
-def spread_labels(fig, ax) -> None:
-    """Move labels down until they don't overlap the ones placed before
-    them (the strongest hits are placed first)."""
-    renderer = fig.canvas.get_renderer()
-    placed = []
-    for text in ax.texts:
-        for _ in range(40):
-            box = text.get_window_extent(renderer)
-            if not any(box.overlaps(p) for p in placed):
-                break
-            dx, dy = text.xyann
-            text.xyann = (dx, dy - box.height * 72 / fig.dpi * 0.5)
-        placed.append(text.get_window_extent(renderer))
 
 
 def _panels(data: pd.DataFrame, args) -> tuple[list[str], list[pd.DataFrame]]:
@@ -521,8 +499,8 @@ class PhewasCommand(BaseCommand):
         g.add_argument(
             "--labelnumbers",
             action="store_true",
-            help="Label with numbers, 1, 2, ... left to right, and write the "
-            "key (number, category, phenotype, Pval) to stdout as TSV, for a "
+            help="Label with numbers, 1, 2, ... left to right, and add them to "
+            "the table of labelled phenotypes on stdout, as the key for a "
             "caption.",
         )
         g.add_argument(
@@ -658,7 +636,7 @@ class PhewasCommand(BaseCommand):
             _draw(ax, data, args, x, spans, ylim, labels=picks[0], numbers=numbers)
             ax.set_title(titles[0])
             fig.tight_layout()
-            spread_labels(fig, ax)
+            place_point_labels(fig, ax)
         else:
             nrows, ncols = subgraph_layout(len(panels), args.ncols)
             fig, axes = make_figure(args, nrows=nrows, ncols=ncols)
@@ -686,9 +664,8 @@ class PhewasCommand(BaseCommand):
                 fig.suptitle(args.title)
             fig.tight_layout()
             for ax in used:
-                spread_labels(fig, ax)
-        if numbers is not None:
-            write_key(panels, xs, picks, numbers, args)
+                place_point_labels(fig, ax)
+        write_key(panels, xs, picks, numbers, args)
         save_or_show(fig, args)
 
 

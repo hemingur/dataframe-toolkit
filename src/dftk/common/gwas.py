@@ -115,6 +115,20 @@ def neglogp_from_p(p: pd.Series | np.ndarray) -> np.ndarray:
     return out
 
 
+def format_p(neglogp: float) -> str:
+    """p as text, 3 significant digits, from -log10(p): exact also below
+    1e-308, where p itself is stored as 0 (1e-400, not 0)."""
+    if not np.isfinite(neglogp):
+        return "0" if neglogp > 0 else ""
+    if neglogp < 300:
+        return f"{10.0**-neglogp:.3g}"
+    exp = int(np.floor(-neglogp))
+    mant = 10.0 ** (-neglogp - exp)
+    if round(mant, 2) >= 10:
+        mant, exp = mant / 10, exp + 1
+    return f"{mant:.3g}e{exp}"
+
+
 def check_neglogp(values: pd.Series | np.ndarray, col: str) -> np.ndarray:
     """Validate an already -log10(p) column: mostly negative means log10(p)."""
     v = np.asarray(values, dtype=float)

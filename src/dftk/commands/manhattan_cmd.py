@@ -26,6 +26,8 @@ from dftk.common.plot import (
     apply_style,
     make_figure,
     make_grouplabel,
+    place_point_labels,
+    point_label,
     save_or_show,
     subgraph_groups,
     subgraph_layout,
@@ -54,6 +56,16 @@ can show (--no-thin to draw all): a scan of ten million variants draws a
 few hundred thousand points and looks the same.  Points are rasterized, so
 a PDF stays small.  Rows without a chromosome, position or p-value are
 left out.
+
+--labelcol COL labels the variants with text in COL; leave it empty (or
+missing) for the rest.  A text is drawn once per chromosome and scan, at
+its strongest variant, so a gene name on every variant of the gene gives
+one label.  Labels too long for the room on the right go to the left of
+their point, and labels that would overlap are moved down.  The labelled
+variants are written to stdout as TSV (chromosome, position, label, Pval,
+and the panel, group and --miami values), left to right.  --labelnumbers
+draws numbers, 1, 2, ... left to right, instead of the text, and adds
+them to that table as the key for a caption.
 
 EXAMPLES
 --------
@@ -98,6 +110,23 @@ and melt stacks the two columns into one, with a study column:
       | dftk manhattan --chi2col chi2 --miami study --sigcolor red -f miami.png
 
 With more than two scans in the column, name the two: --miami study a b.
+
+Label the strongest variant of each chromosome with a hit: rank the
+p-values within each chromosome, and put the SNP name in a label column
+where the rank is 1 and p < 5e-8; the table of labels is saved:
+
+  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \
+      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' -o \
+      | dftk manhattan --labelcol lbl -f manhattan.png > labels.tsv
+
+The same labels in a Miami plot, as numbers, with the key for a caption:
+
+  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \
+      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' \
+          -f "half = Chisq / 2" --select Chr pos lbl Chisq half -o \
+      | dftk melt -i Chr pos lbl -d study -v chi2 -o \
+      | dftk manhattan --chi2col chi2 --miami study --labelcol lbl \
+          --labelnumbers -f miami.png > key.tsv
 
 Publication figure (Nature double column, PDF):
 
@@ -188,6 +217,7 @@ def gwas_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
     )
     y, _ = gwas.resolve_neglogp(df, args.pcol, args.mlogpcol, args.chi2col, args.chi2df)
     out = df.copy()
+    out.attrs["gwas_columns"] = (chrcol, poscol)
     out["_chrom"] = df[chrcol]
     out["_pos"] = pd.to_numeric(df[poscol], errors="coerce")
     out["_y"] = y
@@ -202,6 +232,73 @@ def gwas_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
     if out.empty:
         raise ValueError("No rows with a chromosome, a position and a p-value.")
     return out
+
+
+# ---------------------------------------------------------------------------
+# Labels
+# ---------------------------------------------------------------------------
+
+_MANY_LABELS = 50
+
+
+def label_texts(values: pd.Series) -> pd.Series:
+    """--labelcol as text, "" where there is no label (missing or blank)."""
+    text = values.astype("string").str.strip().fillna("")
+    return text.astype(object)
+
+
+def pick_labels(data: pd.DataFrame, args) -> np.ndarray:
+    """Rows to label: one per label text, chromosome and scan (panel, -g
+    group, Miami half), at its strongest variant, so a gene name on every
+    variant of a gene is drawn once."""
+    text = data["_text"]
+    has = (text != "").to_numpy()
+    if not has.any():
+        logger.info("--labelcol %s: no labels", args.labelcol)
+        return has
+    scan = [*(args.subgraphcol or []), *(args.groupcol or [])]
+    if args.miami:
+        scan.append("_half")
+    rows = data[has].sort_values("_y", ascending=False, kind="stable")
+    best = rows.drop_duplicates([*scan, "_chrom", "_text"])
+    if len(best) < len(rows):
+        logger.info(
+            "--labelcol %s: %d labels, each at its strongest variant (%d more "
+            "variants share a label)",
+            args.labelcol, len(best), len(rows) - len(best),
+        )  # fmt: skip
+    if len(best) > _MANY_LABELS:
+        logger.warning(
+            "--labelcol %s: %d labels will crowd the plot; leave the column "
+            "empty for the variants not to label",
+            args.labelcol, len(best),
+        )  # fmt: skip
+    return data.index.isin(best.index)
+
+
+def write_labels(data: pd.DataFrame, args) -> None:
+    """The labelled variants on stdout as TSV, left to right: number (with
+    --labelnumbers), panel, group and --miami columns, chromosome,
+    position, label and Pval."""
+    import sys
+
+    rows = data[data["_labelled"]].sort_values(["_x", "_y"], ascending=[True, False])
+    if rows.empty:
+        return
+    chrcol, poscol = data.attrs["gwas_columns"]
+    key = pd.DataFrame(index=rows.index)
+    if args.labelnumbers:
+        key["number"] = rows["_number"]
+    for col in [*(args.subgraphcol or []), *(args.groupcol or [])]:
+        key[col] = rows[col]
+    if args.miami:
+        key[args.miami[0]] = rows[args.miami[0]]
+    key[chrcol] = rows["_chrom"]
+    key[poscol] = rows["_pos"].astype("int64")
+    key[args.labelcol] = rows["_text"]
+    key["Pval"] = [gwas.format_p(y) for y in rows["_y"]]
+    key = key.loc[:, ~key.columns.duplicated()]
+    key.to_csv(sys.stdout, sep="\t", index=False)
 
 
 # ---------------------------------------------------------------------------
@@ -317,7 +414,8 @@ def _draw(
     groups = None
     if groupcols:
         groups = data[groupcols].astype(str).agg("\t".join, axis=1).to_numpy()
-    keep = thin_points(x, y, args, groups)
+    labelled = data["_labelled"].to_numpy()
+    keep = thin_points(x, y, args, groups) | labelled
     if args.thin and (~keep).any():
         logger.info("Thinned %d of %d points (p > 0.01)", int((~keep).sum()), len(x))
 
@@ -353,6 +451,14 @@ def _draw(
         )  # fmt: skip
         if args.legend:
             ax.legend(loc=tuple(args.legendloc) if args.legendloc else "best")
+
+    order = np.flatnonzero(labelled)
+    for i in order[np.argsort(-y[order], kind="stable")]:  # strongest first
+        text = data["_number"].iloc[i] if args.labelnumbers else data["_text"].iloc[i]
+        point_label(
+            ax, text, (x[i], min(y[i], hi)), below=capmarker == "v",
+            bold=args.labelnumbers,
+        )  # fmt: skip
 
     if args.sig is not None:
         ax.axhline(-np.log10(args.sig), color=_SIG_COLOUR, lw=0.8, ls="--", zorder=3)
@@ -585,6 +691,20 @@ class ManhattanCommand(BaseCommand):
             "(default: dark and light blue).",
         )
         g.add_argument(
+            "--labelcol",
+            metavar="COL",
+            help="Label the variants with text in this column (empty: no "
+            "label); a text is drawn once per chromosome and scan, at its "
+            "strongest variant.  The labelled variants go to stdout as TSV.",
+        )
+        g.add_argument(
+            "--labelnumbers",
+            action="store_true",
+            help="With --labelcol: label with numbers, 1, 2, ... left to "
+            "right, and add them to the table on stdout, as the key for a "
+            "caption.",
+        )
+        g.add_argument(
             "--markersize",
             type=float,
             default=4.0,
@@ -620,6 +740,10 @@ class ManhattanCommand(BaseCommand):
         df = io.read(args, columns=gwas_columns(args, position=True))
         check_cols(df, args.groupcol, "-g/--groupcol")
         check_cols(df, args.subgraphcol, "--subgraphcol")
+        if args.labelcol:
+            check_cols(df, [args.labelcol], "--labelcol")
+        elif args.labelnumbers:
+            raise ValueError("--labelnumbers needs --labelcol.")
         if args.miami and args.groupcol:
             raise ValueError("--miami and -g/--groupcol can't be combined.")
         if args.logy is not None and args.logy <= 0:
@@ -633,6 +757,15 @@ class ManhattanCommand(BaseCommand):
         data["_x"] = x
         data["_cidx"], _ = gwas.chrom_index(data["_chrom"])
         layout = (centres, labels, bounds)
+        if args.labelcol:
+            data["_text"] = label_texts(data[args.labelcol])
+            data["_labelled"] = pick_labels(data, args)
+            # one number per position, left to right
+            at = np.sort(np.unique(data.loc[data["_labelled"], "_x"]))
+            number = {x: str(n) for n, x in enumerate(at, start=1)}
+            data["_number"] = data["_x"].map(number).fillna("")
+        else:
+            data["_labelled"] = False
 
         if args.file:
             import matplotlib
@@ -663,4 +796,8 @@ class ManhattanCommand(BaseCommand):
                 args.title or ""
             )
         fig.tight_layout()
+        if args.labelcol:
+            for ax in fig.axes:
+                place_point_labels(fig, ax)
+            write_labels(data, args)
         save_or_show(fig, args)
