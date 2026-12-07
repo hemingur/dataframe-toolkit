@@ -115,17 +115,17 @@ Label the strongest variant of each chromosome with a hit: rank the
 p-values within each chromosome, and put the SNP name in a label column
 where the rank is 1 and p < 5e-8; the table of labels is saved:
 
-  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \
-      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' -o \
+  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \\
+      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' -o \\
       | dftk manhattan --labelcol lbl -f manhattan.png > labels.tsv
 
 The same labels in a Miami plot, as numbers, with the key for a caption:
 
-  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \
-      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' \
-          -f "half = Chisq / 2" --select Chr pos lbl Chisq half -o \
-      | dftk melt -i Chr pos lbl -d study -v chi2 -o \
-      | dftk manhattan --chi2col chi2 --miami study --labelcol lbl \
+  dftk dataset gwas -o | dftk func -t rank -c Pval -g Chr -o \\
+      | dftk eval -f 'lbl = where((Pval_rank == 1) & (Pval < 5e-8), SNP, "")' \\
+          -f "half = Chisq / 2" --select Chr pos lbl Chisq half -o \\
+      | dftk melt -i Chr pos lbl -d study -v chi2 -o \\
+      | dftk manhattan --chi2col chi2 --miami study --labelcol lbl \\
           --labelnumbers -f miami.png > key.tsv
 
 Publication figure (Nature double column, PDF):
