@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.32.0] - 2026-12-07
 
 ### Added
 - `manhattan --labelcol COL`: label the variants that have text in COL (empty: no label). A text is drawn once per chromosome and scan, at its strongest variant, so a gene name on every variant of a gene gives one label. The labelled variants go to stdout as TSV (chromosome, position, label, Pval, and the panel, group and `--miami` values). `--labelnumbers` draws numbers instead, left to right, with the numbers in that table as the key for a caption. Works with `--subgraphcol`, `-g` and `--miami` (labels under the points in the lower half).
