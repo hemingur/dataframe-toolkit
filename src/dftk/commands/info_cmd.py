@@ -1,9 +1,12 @@
 """
 dftk.commands.info_cmd — dftk info subcommand.
 
-Lightweight structural overview of a DataFrame: per-column dtype, null
-counts, and memory usage. Complements `describe`, which profiles
+Lightweight structural overview of a DataFrame: per-column number, dtype,
+null counts, and memory usage. Complements `describe`, which profiles
 statistical distributions and quality flags instead.
+
+colnum counts from 1, as cut -f and awk's $N do: the "size" column of
+tips is colnum 7, so  cut -f7  or  awk -F'\\t' '{print $7}'  prints it.
 
 Example
 -------
@@ -26,14 +29,16 @@ def _info(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(
         [
             dict(
+                colnum=i,
                 name=col,
                 dtype=str(df[col].dtype),
                 non_null=int(df[col].notna().sum()),
                 null=int(df[col].isna().sum()),
                 memory_bytes=int(mem[col]),
             )
-            for col in df.columns
-        ]
+            for i, col in enumerate(df.columns, start=1)
+        ],
+        columns=["colnum", "name", "dtype", "non_null", "null", "memory_bytes"],
     )
 
 
@@ -54,7 +59,9 @@ class InfoCommand(BaseCommand):
 
     @property
     def help(self) -> str:
-        return "Structural overview: per-column dtype, null counts, memory usage"
+        return (
+            "Structural overview: per-column number, dtype, null counts, memory usage"
+        )
 
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.formatter_class = argparse.RawDescriptionHelpFormatter

@@ -272,10 +272,62 @@ def option_columns(args: argparse.Namespace, *more: str | None):
     return lambda names: [n for n in names if n in said]
 
 
+def decode_bytes_columns(df: pd.DataFrame, cols=None) -> pd.DataFrame:
+    """Turn columns of bytes (parquet BINARY, DuckDB BLOB) into text, in place.
+
+    *cols*: the columns to look at; None for every object column whose
+    first value is bytes.  A column that isn't valid UTF-8 is left as bytes
+    with a warning (it would print as b'...').
+    """
+    if cols is None:
+        cols = [
+            c for c in df.columns
+            if df[c].dtype == object
+            and isinstance(df[c].dropna().iloc[0] if df[c].notna().any() else None,
+                           (bytes, bytearray, memoryview))
+        ]  # fmt: skip
+    for col in cols:
+        try:
+            df[col] = df[col].map(
+                lambda v: (
+                    bytes(v).decode("utf-8")
+                    if isinstance(v, (bytes, bytearray, memoryview))
+                    else v
+                )
+            )
+        except UnicodeDecodeError as exc:
+            logging.warning(
+                "Column %r holds bytes that aren't UTF-8 text (e.g. %r); left "
+                "as bytes, which print as b'...'.  Write the column as text "
+                "(a string type) where the file is made.",
+                col,
+                exc.object[max(exc.start - 10, 0) : exc.end + 10],
+            )
+    return df
+
+
+def _read_parquet(path: str, columns=None) -> pd.DataFrame:
+    """Read the parquet file *path* (the *columns* of it, see
+    _parquet_columns), with its metadata in attrs and BINARY columns as text."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    df = pd.read_parquet(path, columns=_parquet_columns(path, columns))
+    schema = pq.read_schema(path)
+    binary = [
+        f.name for f in schema
+        if f.name in df.columns
+        and (pa.types.is_binary(f.type) or pa.types.is_large_binary(f.type)
+             or pa.types.is_binary_view(f.type))
+    ]  # fmt: skip
+    decode_bytes_columns(df, binary)
+    df.attrs["_parquet_meta"] = _read_parquet_meta(path)
+    return df
+
+
 def _read_pipe_parquet(path: str, columns=None) -> pd.DataFrame:
     """Read the parquet file *path* named on stdin; delete it if it's dftk's temp."""
-    df = pd.read_parquet(path, columns=_parquet_columns(path, columns))
-    df.attrs["_parquet_meta"] = _read_parquet_meta(path)
+    df = _read_parquet(path, columns)
     if _is_temp_pipe_path(path):
         try:
             os.unlink(path)
@@ -672,10 +724,7 @@ class io:
                 )
             if filename.endswith(".parquet"):
                 _warn_noheader_parquet(args)
-                df = pd.read_parquet(
-                    filename, columns=_parquet_columns(filename, columns)
-                )
-                df.attrs["_parquet_meta"] = _read_parquet_meta(filename)
+                df = _read_parquet(filename, columns)
             elif os.path.exists(filename) and not os.path.isfile(filename):
                 # A pipe, e.g. <(grep -v '^#' file) or <(dftk CMD -o): it can
                 # be read only once, and may hold a parquet path

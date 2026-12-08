@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `pivot -f first` and `-f last`: the first or last value of each cell, in file order (also for text).
+
+### Changed
+- `info` starts with a `colnum` column, the column's number counted from 1 as `cut -f` and awk's `$N` count, so the other columns move one to the right.
+- `pivot` without `-f` on a text value column moves the values into the wide table as they are (columns `status_1`, `status_2`, …) instead of failing on the mean; two values in one cell are an error that names the cell and suggests `-f first`, `last` or `count`. Numeric columns are still averaged. `-f sum` used to be the way, and it glued duplicate values together (`ok` + `late` → `oklate`).
+
+### Fixed
+- Text that a parquet file stores as bytes (BINARY; some converters write it that way) is read as text instead of printing as `b'J\xc3\xb3n'`; also BLOB results of `query --sql`. A column that isn't UTF-8 stays bytes, with a warning that names it.
+
 ## [0.32.0] - 2026-12-07
 
 ### Added

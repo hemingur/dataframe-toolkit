@@ -23,6 +23,7 @@ AGGREGATION FUNCTIONS (-f / --aggfunc)
 Pass one or more names from this list:
 
   count  min  max  mean  median  mode  sum  std  var  skew  kurt  prod
+  first  last   (the first / last value in file order, e.g. of text)
   cilo   cihi   (confidence-interval bounds, level set by --confidencelevel)
   bitwise_and  bitwise_or  bitwise_xor
 
@@ -37,7 +38,14 @@ any do:
   dftk dataset diamonds -o | dftk pivot -v carat price -i cut \\
     -f carat:mean price:sum
 
-When -f is omitted, pandas default aggregation (mean) is used.
+When -f is omitted, numeric columns are averaged (mean), and text columns
+are only moved into the wide table: each cell must then hold one value, or
+it's an error that names the cell (use -f first, last or count there).
+Long to wide with a text column, one row per phenotype and a column per
+genotype:
+
+  dftk dataset phewas -o | dftk eval -f 'hit = where(Pval < 1e-5, "yes", "no")' -o \\
+    | dftk pivot -v hit -i category phenotype -g genotype
 
 
 BOOTSTRAP SAMPLING MODES (--bootstrap N)
@@ -173,6 +181,8 @@ def _prepare_funcs(
             "skew",
             "kurt",
             "prod",
+            "first",
+            "last",
         }:
             func = funcname
         elif funcname == "cilo":
@@ -216,6 +226,45 @@ def _flatten_columns(cols) -> list[str]:
     return result
 
 
+def _is_text(s: pd.Series) -> bool:
+    """Not numbers, booleans or dates: text (or mixed) values."""
+    t = pd.api.types
+    return not (
+        t.is_numeric_dtype(s) or t.is_datetime64_any_dtype(s)
+        or t.is_timedelta64_dtype(s)
+    )  # fmt: skip
+
+
+def _one_value(df: pd.DataFrame, col: str, keys: list[str]):
+    """Aggregation for a text column without -f: the cell's only value;
+    several values are an error naming the cell."""
+
+    def only(s: pd.Series):
+        if len(s) <= 1:
+            return s.iloc[0] if len(s) else None
+        where = ", ".join(f"{k}={df.at[s.index[0], k]}" for k in keys)
+        shown = ", ".join(repr(v) for v in s.iloc[:3])
+        more = f" and {len(s) - 3} more" if len(s) > 3 else ""
+        raise ValueError(
+            f"{len(s)} values of text column {col!r} in one cell "
+            f"({where or 'the whole table'}): {shown}{more}.  Without -f a text "
+            "column is only moved into the wide table; pick one with -f "
+            "first or -f last, or count them with -f count."
+        )
+
+    return only
+
+
+def _default_funcs(df: pd.DataFrame, args: argparse.Namespace):
+    """Without -f: mean, or for text value columns one value per cell."""
+    values = args.values if isinstance(args.values, list) else [args.values]
+    text = [v for v in values if v in df.columns and _is_text(df[v])]
+    if not text:
+        return "mean"
+    keys = [*(args.index or []), *(args.groupcols or [])]
+    return {v: _one_value(df, v, keys) if v in text else "mean" for v in values}
+
+
 def _do_pivot(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
     """Run pivot_table and flatten column names."""
     funcs = _prepare_funcs(
@@ -226,6 +275,8 @@ def _do_pivot(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
 
     index = args.index or None
     columns = args.groupcols or None
+    if not df.index.is_unique:  # e.g. after concat: rows are named in errors
+        df = df.reset_index(drop=True)
 
     # -z: pivot_table fills empty cells itself (before they force the column
     # to float), and dropna=False expands both rows and columns to every
@@ -235,7 +286,7 @@ def _do_pivot(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
         values=args.values,
         index=index,
         columns=columns,
-        aggfunc=funcs if funcs is not None else "mean",
+        aggfunc=funcs if funcs is not None else _default_funcs(df, args),
         fill_value=0 if fillzero else None,
         dropna=not fillzero,
     )

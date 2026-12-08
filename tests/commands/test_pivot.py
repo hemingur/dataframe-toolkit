@@ -330,3 +330,55 @@ class TestBootstrap:
         result = pd.read_csv(buf, sep="\t")
         assert "samplenum" in result.columns
         assert set(result["samplenum"]) == {1, 2, 3, 4, 5}
+
+
+# ---------------------------------------------------------------------------
+# Text value columns
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def visits():
+    return pd.DataFrame(
+        {
+            "id": ["A", "A", "B", "B"],
+            "visit": [1, 2, 1, 2],
+            "status": ["ok", "bad", "ok", "late"],
+            "val": [1.0, 2.0, 3.0, 5.0],
+        }
+    )
+
+
+def _visit_args(**kw):
+    return _pivot_args(
+        **{"values": ["status"], "index": ["id"], "groupcols": ["visit"], **kw}
+    )
+
+
+class TestTextValues:
+    def test_long_to_wide_without_f(self, visits):
+        out = _do_pivot(visits, _visit_args())
+        assert list(out.columns) == ["id", "status_1", "status_2"]
+        assert out.values.tolist() == [["A", "ok", "bad"], ["B", "ok", "late"]]
+
+    def test_text_and_numbers(self, visits):
+        out = _do_pivot(visits, _visit_args(values=["status", "val"]))
+        assert list(out.columns) == ["id", "status_1", "status_2", "val_1", "val_2"]
+        assert out["val_2"].tolist() == [2.0, 5.0]
+
+    def test_two_values_in_a_cell_is_an_error(self, visits):
+        df = pd.concat([visits, visits.iloc[[3]].assign(status="ok")])
+        with pytest.raises(ValueError, match=r"2 values .*\(id=B, visit=2\).*-f first"):
+            _do_pivot(df, _visit_args())
+
+    def test_first_and_last(self, visits):
+        df = pd.concat([visits, visits.iloc[[3]].assign(status="ok")])
+        first = _do_pivot(df, _visit_args(aggfunc=["first"]))
+        last = _do_pivot(df, _visit_args(aggfunc=["last"]))
+        assert first["first_status_2"].tolist() == ["bad", "late"]
+        assert last["last_status_2"].tolist() == ["bad", "ok"]
+
+    def test_numbers_still_averaged(self, visits):
+        df = pd.concat([visits, visits.iloc[[3]].assign(val=7.0)])
+        out = _do_pivot(df, _visit_args(values=["val"]))
+        assert out["val_2"].tolist() == [2.0, 6.0]

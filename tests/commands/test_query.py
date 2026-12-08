@@ -203,6 +203,20 @@ class TestSqlQueryNativeParquet:
         finally:
             os.unlink(fname)
 
+    def test_blob_columns_as_text(self, tmp_path):
+        """A BINARY column (or a BLOB from SQL) comes out as text, not b'...'."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        fname = str(tmp_path / "b.parquet")
+        pq.write_table(
+            pa.table({"name": pa.array(["Jón".encode()], pa.binary())}), fname
+        )
+        result = _sql_query(
+            _args(DATAFILE=fname), "SELECT name, encode('Þ') AS b FROM data", "data"
+        )
+        assert result.iloc[0].tolist() == ["Jón", "Þ"]
+
 
 # ---------------------------------------------------------------------------
 # QueryCommand.execute validation
