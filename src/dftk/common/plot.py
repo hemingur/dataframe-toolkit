@@ -631,7 +631,8 @@ def place_point_labels(fig, ax) -> None:
     A label that runs past the right edge of the axes goes to the left of
     its point, right-justified (unless that runs further past the left
     edge).  Then labels that overlap one placed before them move down
-    until they don't, so the strongest hits, labelled first, stay put.
+    until they don't, so the strongest hits, labelled first, stay put; a
+    label moved more than 1.5 times its height gets a thin line to its point.
     """
     renderer = fig.canvas.get_renderer()
     edge = ax.get_window_extent(renderer)
@@ -648,13 +649,37 @@ def place_point_labels(fig, ax) -> None:
             text.xyann = (dx, dy)
     placed = []
     for text in texts:
+        start = text.xyann[1]
         for _ in range(40):
             box = text.get_window_extent(renderer)
             if not any(box.overlaps(p) for p in placed):
                 break
             dx, dy = text.xyann
             text.xyann = (dx, dy - box.height * 72 / fig.dpi * 0.5)
-        placed.append(text.get_window_extent(renderer))
+        box = text.get_window_extent(renderer)
+        placed.append(box)
+        if abs(text.xyann[1] - start) > 1.5 * box.height * 72 / fig.dpi:
+            _add_leader_line(ax, text)
+
+
+def _add_leader_line(ax, text) -> None:
+    """Redraw a point label that was moved away from its point with a thin
+    line to the point."""
+    ax.annotate(
+        text.get_text(),
+        text.xy,
+        xytext=text.xyann,
+        textcoords="offset points",
+        ha=text.get_ha(),
+        va=text.get_va(),
+        fontsize=text.get_fontsize(),
+        fontweight=text.get_fontweight(),
+        zorder=text.get_zorder(),
+        annotation_clip=False,
+        gid=_LABEL_GID,
+        arrowprops=dict(arrowstyle="-", lw=0.6, color="0.45", shrinkA=0, shrinkB=2),
+    )
+    text.remove()
 
 
 # ---------------------------------------------------------------------------

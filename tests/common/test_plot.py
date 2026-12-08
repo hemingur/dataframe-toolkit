@@ -240,3 +240,40 @@ class TestWongPalette:
         for c in WONG_PALETTE:
             assert c.startswith("#")
             assert len(c) == 7
+
+
+class TestPointLabels:
+    """place_point_labels: flip at the right edge, spread, leader lines."""
+
+    @staticmethod
+    def _fig():
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(4, 3))
+        ax.set_xlim(0, 10)
+        ax.set_ylim(0, 10)
+        return fig, ax
+
+    def test_moved_far_gets_a_line_others_not(self):
+        from dftk.common.plot import place_point_labels, point_label
+
+        fig, ax = self._fig()
+        # three labels on almost the same spot: the 2nd and 3rd move down
+        for name in ("first", "second", "third"):
+            point_label(ax, name, (2, 5))
+        point_label(ax, "alone", (6, 2))
+        place_point_labels(fig, ax)
+        lines = {t.get_text(): t.arrow_patch is not None for t in ax.texts}
+        assert lines == {"first": False, "second": False, "third": True, "alone": False}
+
+    def test_long_label_at_right_edge_flips(self):
+        from dftk.common.plot import place_point_labels, point_label
+
+        fig, ax = self._fig()
+        point_label(ax, "a rather long label at the edge", (9.5, 5))
+        place_point_labels(fig, ax)
+        (text,) = ax.texts
+        assert text.get_ha() == "right" and text.xyann[0] < 0
