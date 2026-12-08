@@ -123,7 +123,7 @@ dftk dataset tips -o \
 | `melt`       | Reshape wide-to-long (`pd.melt`)                                                     |
 | `explode`    | Split separated values in a cell (`a,b`) into one row per value                      |
 | `implode`    | Join a column's values within groups into one cell, the inverse of `explode`         |
-| `pivot`      | Reshape long-to-wide with per-cell aggregation                                       |
+| `pivot`      | Reshape long-to-wide with per-cell aggregation (text values without `-f`: moved as they are) |
 | `func`       | Column transforms: cumsum, group mean/sum/min/max/count/median/std, rank, qcut:N; interpolate/ffill/bfill within groups by an x column |
 | `scale`      | Normalise: z-score, min-shift, sum/max/mean scaling, Blom rank, regression residuals |
 | `interp`     | Interpolate values from a reference curve into a table (1-D lookup)                  |

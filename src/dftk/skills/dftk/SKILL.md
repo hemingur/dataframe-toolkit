@@ -127,7 +127,7 @@ Transform:
 | Stack tables row-wise | `concat A B C [--sourcecol src]` |
 | Add one row (`-c COL=VALUE`; columns not given stay empty); without input, a one-row table, also as JSON (`--format json`) | `append [FILE] -c COL=VALUE … [--fill V] [--strict]` |
 | Add a row to a status log file in place (created if missing, safe for parallel jobs; `.tsv`, `.jsonl` or `.parquet`) | `append log.tsv --inplace -c step=X -c status=ok --timestamp [--strict]` |
-| Wide to long / long to wide plus aggregation | `melt` / `pivot -i ROWS -g COLS -v VALS -f FUNCS` |
+| Wide to long / long to wide plus aggregation (without `-f`: numbers averaged, text just moved, one value per cell; `-f first`/`last` when several) | `melt` / `pivot -i ROWS -g COLS -v VALS -f FUNCS` |
 | Split comma-separated values in a cell into one row each, repeating the other columns | `explode -c COL [--sep SEP]` |
 | Join a column's values within groups of rows into one cell (`GO:1,GO:2`), the inverse of explode | `implode -c COL [-i KEYS] [--unique] [--sortvalues]` |
 | Swap rows and columns | `transpose` |
