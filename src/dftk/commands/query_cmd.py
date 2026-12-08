@@ -34,7 +34,7 @@ import pandas as pd
 
 from dftk.commands.base import BaseCommand
 from dftk.common import docformats
-from dftk.common.io import io
+from dftk.common.io import decode_bytes_columns, io
 
 try:
     import duckdb
@@ -102,6 +102,7 @@ def _sql_query(args: argparse.Namespace, sql: str, table: str) -> pd.DataFrame:
     except Exception as exc:
         raise ValueError(f"DuckDB SQL failed: {exc}") from exc
     df = _hugeint_to_int64(df, description)
+    decode_bytes_columns(df, [d[0] for d in description or [] if str(d[1]) == "BLOB"])
     docformats.mark_json_columns(
         df, [d[0] for d in description or [] if str(d[1]) == "JSON"]
     )
