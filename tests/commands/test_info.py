@@ -80,6 +80,14 @@ class TestInfoFunction:
         df = pd.DataFrame(index=[0, 1, 2])
         result = _info(df)
         assert len(result) == 0
+        assert result.columns[0] == "colnum"
+
+    def test_column_numbers_count_from_one(self):
+        """As cut -f and awk's $N count them."""
+        df = pd.DataFrame({"x": [1], "y": [2], "z": [3]})
+        result = _info(df)
+        assert result["colnum"].tolist() == [1, 2, 3]
+        assert result["name"].tolist() == ["x", "y", "z"]
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +126,7 @@ class TestInfoCommand:
         df = pd.DataFrame({"a": [1, 2], "b": ["x", "y"]})
         result = _run(df)
         assert list(result.columns) == [
+            "colnum",
             "name",
             "dtype",
             "non_null",
