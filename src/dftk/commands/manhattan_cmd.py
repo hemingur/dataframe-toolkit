@@ -61,9 +61,10 @@ left out.
 missing) for the rest.  A text is drawn once per chromosome and scan, at
 its strongest variant, so a gene name on every variant of the gene gives
 one label.  Labels too long for the room on the right go to the left of
-their point, and labels that would overlap are moved down.  The labelled
-variants are written to stdout as TSV (chromosome, position, label, Pval,
-and the panel, group and --miami values), left to right.  --labelnumbers
+their point, and labels that would overlap are moved down, with a thin
+line to the point when moved far from it.  The labelled variants are
+written to stdout as TSV (chromosome, position, label, Pval, and the
+panel, group and --miami values), left to right.  --labelnumbers
 draws numbers, 1, 2, ... left to right, instead of the text, and adds
 them to that table as the key for a caption.
 

@@ -78,10 +78,11 @@ The significance line is at 0.05 divided by the number of tests
 (Bonferroni) unless --sig gives a p-value; --sig none removes it.  The
 phenotypes above it are labelled, the strongest first, at most --label N
 of them (default 10; 0 for none); labels that would overlap are moved
-down.  --labelpercat K labels at most K per category, so several strong
-hits in one category (variations of one phenotype) don't take every
-label.  Labels too long for the room on the right go to the left of their
-point.  The labelled phenotypes are written to stdout as TSV (category,
+down, with a thin line to the point when moved far from it.
+--labelpercat K labels at most K per category, so several strong hits in
+one category (variations of one phenotype) don't take every label.
+Labels too long for the room on the right go to the left of their point.
+The labelled phenotypes are written to stdout as TSV (category,
 phenotype, Pval, and the --betacol and --subgraphcol values).
 --labelnumbers writes numbers, 1, 2, ... left to right, instead of long
 names, and adds them to that table as the key for a caption.
