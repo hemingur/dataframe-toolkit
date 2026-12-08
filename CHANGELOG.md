@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.33.0] - 2026-12-08
 
 ### Added
 - `pivot -f first` and `-f last`: the first or last value of each cell, in file order (also for text).
