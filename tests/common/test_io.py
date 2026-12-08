@@ -832,3 +832,49 @@ class TestReviewFixes:
         df = pd.DataFrame({"id": [1], "note": [value]})
         with pytest.raises(ValueError, match="column 'note' has a value with a tab"):
             _printdf(df, capsys)
+
+
+class TestBinaryParquetColumns:
+    """Text stored as parquet BINARY (some writers do) is read as text, not
+    bytes that print as b'...'."""
+
+    @staticmethod
+    def _write(path, **cols):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        pq.write_table(
+            pa.table({k: pa.array(v, pa.binary()) for k, v in cols.items()}),
+            str(path),
+        )
+        return str(path)
+
+    def test_utf8_bytes_become_text(self, tmp_path, capsys):
+        path = self._write(tmp_path / "b.parquet", name=["Jón".encode(), None])
+        df = io.read(make_args(DATAFILE=path))
+        assert df["name"].tolist()[0] == "Jón" and pd.isna(df["name"].iloc[1])
+        io.printdf(df, make_args())
+        assert capsys.readouterr().out.splitlines()[1] == "Jón"
+
+    def test_pipe_file_too(self, tmp_path, monkeypatch):
+        path = self._write(tmp_path / "b.parquet", name=["Þóra".encode()])
+        stdin = SimpleNamespace(buffer=_io.BytesIO(f"{path}\n".encode()))
+        monkeypatch.setattr("sys.stdin", stdin)
+        assert io.read(make_args())["name"].tolist() == ["Þóra"]
+
+    def test_not_utf8_left_with_warning(self, tmp_path, caplog):
+        path = self._write(tmp_path / "b.parquet", name=["Þóra".encode("latin-1")])
+        df = io.read(make_args(DATAFILE=path))
+        assert df["name"].tolist() == ["Þóra".encode("latin-1")]
+        assert "aren't UTF-8 text" in caplog.text and "'name'" in caplog.text
+
+    def test_only_columns_read(self, tmp_path):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        path = str(tmp_path / "b.parquet")
+        pq.write_table(
+            pa.table({"a": [1], "name": pa.array([b"x"], pa.binary())}), path
+        )
+        df = io.read(make_args(DATAFILE=path), columns=["a"])
+        assert list(df.columns) == ["a"]
