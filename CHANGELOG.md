@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.33.1] - 2026-12-08
 
 ### Changed
 - `manhattan --labelcol` and `phewas`: a label moved well away from its point to avoid another label (more than 1.5 label heights) gets a thin grey line to its point.
