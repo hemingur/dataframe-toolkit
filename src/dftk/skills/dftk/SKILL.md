@@ -111,7 +111,7 @@ Look at a table first:
 
 | Need | Command |
 |------|---------|
-| Column names, dtypes, null counts | `dftk info FILE` |
+| Column names and numbers (for `cut -f` / awk `$N`), dtypes, null counts | `dftk info FILE` |
 | Distributions and data-quality flags per column | `dftk describe FILE` |
 | Show a parquet file as TSV | `dftk print FILE` |
 

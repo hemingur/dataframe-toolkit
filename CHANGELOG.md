@@ -6,6 +6,7 @@
 - `pivot -f first` and `-f last`: the first or last value of each cell, in file order (also for text).
 
 ### Changed
+- `info` starts with a `colnum` column, the column's number counted from 1 as `cut -f` and awk's `$N` count, so the other columns move one to the right.
 - `pivot` without `-f` on a text value column moves the values into the wide table as they are (columns `status_1`, `status_2`, …) instead of failing on the mean; two values in one cell are an error that names the cell and suggests `-f first`, `last` or `count`. Numeric columns are still averaged. `-f sum` used to be the way, and it glued duplicate values together (`ok` + `late` → `oklate`).
 
 ### Fixed
