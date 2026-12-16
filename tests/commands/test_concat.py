@@ -1,6 +1,7 @@
 """Tests for dftk.commands.concat_cmd."""
 
 import io as _io
+import os
 import sys
 
 import pandas as pd
@@ -11,7 +12,7 @@ from tests.conftest import make_args
 
 
 def _make_args(**kwargs):
-    defaults = dict(sourcecol=None, fill=None)
+    defaults = dict(sourcecol=None, fill=None, filelist=None, filecol=None)
     defaults.update(kwargs)
     return make_args(**defaults)
 
@@ -247,3 +248,146 @@ class TestConcatFill:
         filled = _run(files, ["a.tsv", "b.tsv"], fill="0")
         unfilled = _run(files, ["a.tsv", "b.tsv"])
         assert list(filled.columns) == list(unfilled.columns) == ["x", "y", "z"]
+
+
+def _cli(capsys, monkeypatch, *argv, stdin=b""):
+    """Run `dftk concat ARGV` and return stdout."""
+    from dftk import cli
+
+    monkeypatch.setattr(sys, "argv", ["dftk", "concat", *map(str, argv)])
+    monkeypatch.setattr(sys, "stdin", _io.TextIOWrapper(_io.BytesIO(stdin)))
+    cli.main()
+    return capsys.readouterr().out
+
+
+@pytest.fixture
+def files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "x.tsv").write_text("a\tb\n1\t2\n")
+    (tmp_path / "y z.tsv").write_text("a\tb\n3\t4\n")
+    (tmp_path / "zero.tsv").write_text("")
+    (tmp_path / "blank.tsv").write_text("\n")
+    (tmp_path / "header.tsv").write_text("a\tb\tc\n")
+    (tmp_path / "plain.txt").write_text("x.tsv\n\ny z.tsv\n")
+    (tmp_path / "table.tsv").write_text("batch\tpath\nA\tx.tsv\nB\ty z.tsv\n")
+    return tmp_path
+
+
+class TestConcatFileList:
+    BOTH = "a\tb\n1\t2\n3\t4\n"
+
+    def test_one_path_per_line(self, files, capsys, monkeypatch):
+        assert _cli(capsys, monkeypatch, "--filelist", "plain.txt") == self.BOTH
+
+    def test_windows_line_ends_and_bom(self, files, capsys, monkeypatch):
+        (files / "win.txt").write_bytes(b"\xef\xbb\xbfx.tsv\r\ny z.tsv\r\n")
+        assert _cli(capsys, monkeypatch, "--filelist", "win.txt") == self.BOTH
+
+    def test_column_of_a_table(self, files, capsys, monkeypatch):
+        out = _cli(
+            capsys, monkeypatch,
+            "--filelist", "table.tsv", "--filecol", "path", "--sourcecol", "src",
+        )  # fmt: skip
+        assert out == "a\tb\tsrc\n1\t2\tx.tsv\n3\t4\ty z.tsv\n"
+
+    def test_parquet_list(self, files, capsys, monkeypatch):
+        pd.DataFrame({"path": ["x.tsv", "y z.tsv"]}).to_parquet("list.parquet")
+        args = ("--filelist", "list.parquet", "--filecol", "path")
+        assert _cli(capsys, monkeypatch, *args) == self.BOTH
+
+    def test_numeric_file_name_keeps_its_zeros(self, files, capsys, monkeypatch):
+        (files / "001").write_text("a\n7\n")
+        (files / "n.tsv").write_text("path\n001\n")
+        args = ("--filelist", "n.tsv", "--filecol", "path")
+        assert _cli(capsys, monkeypatch, *args) == "a\n7\n"
+
+    def test_list_from_a_dftk_pipe(self, files, capsys, monkeypatch):
+        from dftk.common.io import DFTK_TMPDIR
+
+        os.makedirs(DFTK_TMPDIR, exist_ok=True)
+        path = os.path.join(DFTK_TMPDIR, "test_concat_filelist.parquet")
+        pd.DataFrame({"path": ["x.tsv", "y z.tsv"]}).to_parquet(path)
+        args = ("--filelist", "-", "--filecol", "path")
+        out = _cli(capsys, monkeypatch, *args, stdin=path.encode() + b"\n")
+        assert out == self.BOTH
+        assert not os.path.exists(path)  # like every pipe file, read once
+
+    def test_data_options_do_not_apply_to_the_list(self, files, capsys, monkeypatch):
+        (files / "c.csv").write_text("1,2\n")
+        (files / "l.tsv").write_text("batch\tpath\nA\tc.csv\n")
+        out = _cli(
+            capsys, monkeypatch,
+            "--filelist", "l.tsv", "--filecol", "path",
+            "--delimiter", ",", "--noheader", "--prequery", "V1 == 1",
+        )  # fmt: skip
+        assert out == "V1\tV2\n1\t2\n"
+
+    @pytest.mark.parametrize("extra", [[], ["--filecol", "path"]])
+    def test_list_from_stdin(self, files, capsys, monkeypatch, extra):
+        stdin = (files / ("table.tsv" if extra else "plain.txt")).read_bytes()
+        out = _cli(capsys, monkeypatch, "--filelist", "-", *extra, stdin=stdin)
+        assert out == self.BOTH
+
+    def test_command_line_files_come_first(self, files, capsys, monkeypatch):
+        (files / "one.txt").write_text("x.tsv\n")
+        out = _cli(capsys, monkeypatch, "y z.tsv", "--filelist", "one.txt")
+        assert out == "a\tb\n3\t4\n1\t2\n"
+
+    def test_row_without_path_warns(self, files, capsys, monkeypatch, caplog):
+        (files / "gap.tsv").write_text("batch\tpath\nA\tx.tsv\nB\t\n")
+        out = _cli(capsys, monkeypatch, "--filelist", "gap.tsv", "--filecol", "path")
+        assert out == "a\tb\n1\t2\n"
+        assert "1 rows of 'gap.tsv' have no path" in caplog.text
+
+    @pytest.mark.parametrize(
+        "argv, stdin, message",
+        [
+            (["--filelist", "table.tsv"], b"", "--filecol"),
+            (["--filelist", "table.tsv", "--filecol", "nope"], b"", "nope"),
+            (["--filelist", "-"], b"x.tsv\ngone.tsv\n", "no such file: 'gone.tsv'"),
+            (["--filelist", "-"], b"\n", "no files listed"),
+            (["--filelist", "-", "-"], b"x.tsv\n", "stdin"),
+            (["--filelist", "-"], b"x.tsv\n-\n", "stdin"),
+            (["--filecol", "path", "x.tsv"], b"", "--filecol needs --filelist"),
+            ([], b"", "no input files"),
+        ],
+    )
+    def test_errors(self, files, capsys, monkeypatch, argv, stdin, message):
+        with pytest.raises(SystemExit):
+            _cli(capsys, monkeypatch, *argv, stdin=stdin)
+        assert message in capsys.readouterr().err
+
+
+class TestConcatEmptyFiles:
+    @pytest.mark.parametrize(
+        "order", [["x.tsv", "header.tsv"], ["header.tsv", "x.tsv"]]
+    )
+    def test_header_only_file_keeps_integers(self, files, capsys, monkeypatch, order):
+        assert _cli(capsys, monkeypatch, *order) == "a\tb\tc\n1\t2\t\n"
+
+    def test_header_only_file_with_fill(self, files, capsys, monkeypatch):
+        out = _cli(capsys, monkeypatch, "x.tsv", "header.tsv", "--fill", "0")
+        assert out == "a\tb\tc\n1\t2\t0\n"
+
+    def test_column_order_follows_header_only_first_file(
+        self, files, capsys, monkeypatch
+    ):
+        (files / "ba.tsv").write_text("b\ta\n")
+        assert _cli(capsys, monkeypatch, "ba.tsv", "x.tsv") == "b\ta\n2\t1\n"
+
+    def test_only_headers(self, files, capsys, monkeypatch):
+        assert _cli(capsys, monkeypatch, "header.tsv", "header.tsv") == "a\tb\tc\n"
+
+    @pytest.mark.parametrize("backend", ["pandas", "duckdb"])
+    @pytest.mark.parametrize("empty", ["zero.tsv", "blank.tsv", "zero.tsv.gz"])
+    @pytest.mark.parametrize("header", [[], ["--noheader"]])
+    def test_blank_file_is_skipped(
+        self, files, capsys, monkeypatch, caplog, backend, empty, header
+    ):
+        import gzip
+
+        (files / "zero.tsv.gz").write_bytes(gzip.compress(b""))
+        (files / "d.tsv").write_text("1\t2\n" if header else "V1\tV2\n1\t2\n")
+        out = _cli(capsys, monkeypatch, "d.tsv", empty, "--backend", backend, *header)
+        assert out == "V1\tV2\n1\t2\n"
+        assert f"skipping empty file '{empty}'" in caplog.text
