@@ -124,7 +124,7 @@ Transform:
 | Filter rows (pandas expression) or run any DuckDB SQL (`FROM data`) | `query -q` / `query --sql` |
 | Read JSON or JSON Lines (no input needed); flatten nested fields with `pos.*`, lists with `unnest()` | `query --sql "SELECT * EXCLUDE (pos), pos.* FROM 'f.jsonl'"` |
 | Join two tables, including anti-joins | `merge DATAFILE -r OTHER -k KEY [-t left] [--only left]` |
-| Stack tables row-wise | `concat A B C [--sourcecol src]` |
+| Stack tables row-wise; `--filelist` takes the file names from a file or stdin (one per line, or a column of a table with a header) instead of xargs | `concat A B C [--sourcecol src]` / `concat --filelist LIST [--filecol COL]` |
 | Add one row (`-c COL=VALUE`; columns not given stay empty); without input, a one-row table, also as JSON (`--format json`) | `append [FILE] -c COL=VALUE … [--fill V] [--strict]` |
 | Add a row to a status log file in place (created if missing, safe for parallel jobs; `.tsv`, `.jsonl` or `.parquet`) | `append log.tsv --inplace -c step=X -c status=ok --timestamp [--strict]` |
 | Wide to long / long to wide plus aggregation (without `-f`: numbers averaged, text just moved, one value per cell; `-f first`/`last` when several) | `melt` / `pivot -i ROWS -g COLS -v VALS -f FUNCS` |
