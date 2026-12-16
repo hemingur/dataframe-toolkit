@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `concat --filelist FILE`: read the names of the input files from a file (`-` for stdin), one per line; with `--filecol COL` the list is a table with a header and the paths are in that column. Missing files are reported before anything is read.
+
+### Fixed
+- `concat`: a file with a header but no rows no longer turns the whole numbers of the other files into decimals (`1` → `1.0`).
+- `concat` skips empty files with a warning also with `--backend duckdb` (which gave a traceback or made up a column) and with older pandas versions (which gave an error).
+
 ## [0.33.1] - 2026-12-08
 
 ### Changed
