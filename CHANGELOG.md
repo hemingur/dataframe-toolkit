@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.34.0] - 2026-12-16
 
 ### Added
 - `concat --filelist FILE`: read the names of the input files from a file (`-` for stdin), one per line; with `--filecol COL` the list is a table with a header and the paths are in that column. Missing files are reported before anything is read.
