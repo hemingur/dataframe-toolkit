@@ -30,6 +30,7 @@ Ported from df/src/df/dfio.py with the following changes:
 import argparse
 import csv
 import fnmatch
+import gzip
 import io as _io
 import logging
 import os
@@ -528,6 +529,22 @@ def globnames(names: list[str], columns: list[str]) -> list[list[str]]:
 # ---------------------------------------------------------------------------
 
 
+def _empty_input() -> Exception:
+    # Raised here because the error for empty input differs between the
+    # backends, and between pandas versions
+    return pd.errors.EmptyDataError("No columns to parse from file")
+
+
+def _is_blank_file(path: str) -> bool:
+    """True for a text file (or .gz) with nothing in it but line breaks."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rb") as fh:
+        while chunk := fh.read(65536):
+            if chunk.strip(b"\r\n"):
+                return False
+    return True
+
+
 class io:
     """Namespace for parser factories and read/write helpers."""
 
@@ -644,6 +661,8 @@ class io:
             return full if list(full.columns) == list(df.columns) else df
 
         def _csv_from_bytes(data: bytes) -> pd.DataFrame:
+            if not data.strip(b"\r\n"):
+                raise _empty_input()
             df = _pandas_csv(_io.BytesIO(data))
             df = _with_blank_lines(
                 df, lambda: _pandas_csv(_io.BytesIO(data), skip_blank_lines=False)
@@ -654,6 +673,8 @@ class io:
             # DuckDB keeps integer columns with blanks as Int64 (pandas: float64).
             # comment="" stops it guessing "#" as a comment character: after one
             # whole-line "#" comment it cuts every line at "#", headers included
+            if _is_blank_file(path):  # DuckDB fails on it or makes up a column
+                raise _empty_input()
             try:
                 df = duckdb.read_csv(
                     path, sep=sep, header=not noheader, comment=""
@@ -694,6 +715,8 @@ class io:
             return _csv_from_bytes(first + stream.read())
 
         def _csv_from_file(path: str) -> pd.DataFrame:
+            if _is_blank_file(path):
+                raise _empty_input()
             df = _pandas_csv(path)
             df = _with_blank_lines(
                 df, lambda: _pandas_csv(path, skip_blank_lines=False)
