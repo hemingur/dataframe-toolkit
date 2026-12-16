@@ -118,7 +118,7 @@ dftk dataset tips -o \
 | `eval`       | Add or modify columns: eval expressions, string/path functions, statistical ops      |
 | `query`      | Filter rows with pandas query expressions or SQL (`--sql` via DuckDB)                |
 | `merge`      | Join two tables on key columns (inner/left/right/outer)                              |
-| `concat`     | Concatenate two or more tables row-wise                                              |
+| `concat`     | Concatenate tables row-wise; file names as arguments or from a list (`--filelist`)    |
 | `append`     | Add one row from `-c COL=VALUE`; `--inplace` adds it to a file, e.g. a status log    |
 | `melt`       | Reshape wide-to-long (`pd.melt`)                                                     |
 | `explode`    | Split separated values in a cell (`a,b`) into one row per value                      |
