@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- `--readasobject` kept leading zeros (`001`) only with recent pandas and pyarrow; with pandas 3.0 and older it read them as numbers (`1`). It now works the same everywhere.
+- `--readasobject COL` failed with "cannot convert NA to integer" when another integer column had an empty cell.
+
+### Changed
+- Requires pandas 3.1 or newer and pyarrow 26 or newer (were 2.1 and 12). `uv tool install --refresh dataframe-toolkit@latest` upgrades them.
+- Built with uv_build 0.14, so the source archive on PyPI is in pax tar format, as PyPI will require.
+
 ## [0.35.0] - 2026-12-22
 
 ### Added

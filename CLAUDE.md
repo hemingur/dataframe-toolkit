@@ -15,7 +15,7 @@ data/ref).
 dftk <subcommand> [options] [DATAFILE]
 ```
 
-Built with Python 3.12+, pandas 2.x, numpy, scipy, statsmodels, duckdb, seaborn/matplotlib.
+Built with Python 3.12+, pandas 3.1+, pyarrow 26+, numpy, scipy, statsmodels, duckdb, seaborn/matplotlib.
 Package manager: **uv**. Run tests with `pytest` (no special flags needed).
 
 ---
