@@ -764,7 +764,7 @@ class ManhattanCommand(BaseCommand):
             # one number per position, left to right
             at = np.sort(np.unique(data.loc[data["_labelled"], "_x"]))
             number = {x: str(n) for n, x in enumerate(at, start=1)}
-            data["_number"] = data["_x"].map(number).fillna("")
+            data["_number"] = data["_x"].map(number).astype(object).fillna("")
         else:
             data["_labelled"] = False
 
