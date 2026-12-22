@@ -137,7 +137,8 @@ Transform:
 | Bin a numeric column | `binx -c COL -b 0:100:10` |
 | Normalise, rank-transform or detrend columns | `scale` |
 | Look up y at x from a reference curve | `interp DATAFILE --ref CURVE -x X -v Y` |
-| Run-length segment IDs | `segid` |
+| Number rows (1, 2, 3, …, again in each group with `-g`), or number groups by first appearance; sort in an earlier step for another order | `func -t rownum [-g G]`, `func -t groupnum -g G` |
+| Run-length segment IDs | `segid` | (a new number each time the value changes)
 | Random sample, optionally per group | `sample -n N` / `sample -f FRAC [-g G]` |
 | One output file per group | `split -g G --template 'out/{G}.tsv'` |
 | Add a column of random variates | `randvar` |

@@ -26,6 +26,20 @@ TRANSFORMS (-t / --transform)
             empty: nothing is extrapolated.
   ffill     Fill empty cells with the value before them in --xcol order
             (bfill: after), within each group.
+  rownum    Number the rows 1, 2, 3, ... in file order; with -g, starting
+            again at 1 in each group.  No -c.
+  groupnum  Number the groups (-g) by their first appearance in the file:
+            every row of the first group gets 1, of the next new group 2, ...
+            No -c.
+
+NUMBERING ROWS (rownum, groupnum)
+---------------------------------
+Rows are numbered in the order they come in, after --prequery.  To number
+them in another order, sort in an earlier step (--sortasc and the other
+output options act on this command's output, after the numbering).  A row
+with an empty -g value is in a group of its own.  The new column is called
+rownum or groupnum unless -d names it.  For a new number each time a value
+changes from the row before (a, a, b, a gives 1, 1, 2, 3), use segid.
 
 FILLING GAPS (interpolate, ffill, bfill)
 ----------------------------------------
@@ -87,6 +101,14 @@ No gaps left: interpolate, then carry the end values out to the ends:
       | dftk func -c le_filled -t ffill -g Country --xcol Year -d le_filled -o \\
       | dftk func -c le_filled -t bfill -g Country --xcol Year -d le_filled
 
+Number the rows, overall and within each day:
+
+  dftk dataset tips -o | dftk func -t rownum -o | dftk func -t rownum -g day -d nth
+
+The penguins' species-island combinations numbered as they first appear:
+
+  dftk dataset penguins -o | dftk func -t groupnum -g species island
+
 Multiple transforms in one call:
 
   dftk dataset tips -o | dftk func -c total_bill -t cumsum -d bill_cumsum -o \\
@@ -111,10 +133,26 @@ _CUMULATIVE_TRANSFORMS = {"cumsum", "rank", "pct_rank"}
 # Transforms that fill empty cells, in --xcol order (required)
 _FILL_TRANSFORMS = {"interpolate", "ffill", "bfill"}
 
+# Transforms that number rows; no -c
+_NUMBERING_TRANSFORMS = {"rownum", "groupnum"}
+
 _VALID = (
     "sum, mean, min, max, count, median, std, cumsum, rank, pct_rank, qcut:N, "
-    "interpolate, ffill, bfill"
+    "interpolate, ffill, bfill, rownum, groupnum"
 )
+
+
+def _numbering(df: pd.DataFrame, transform: str, groupcols: list[str] | None):
+    """rownum / groupnum as integers from 1, in row order."""
+    if transform == "groupnum":
+        if not groupcols:
+            raise ValueError("groupnum needs -g/--groupcol: the groups to number.")
+        gb = df.groupby(groupcols, sort=False, dropna=False)
+        return gb.ngroup().to_numpy() + 1
+    if groupcols:
+        gb = df.groupby(groupcols, sort=False, dropna=False)
+        return gb.cumcount().to_numpy() + 1
+    return np.arange(1, len(df) + 1)
 
 
 def _group_indices(df: pd.DataFrame, groupcols: list[str] | None):
@@ -220,6 +258,11 @@ def _apply_transform(
 ) -> pd.DataFrame:
     """Apply *transform* on *col* within optional *groupcols*, storing result in *destcol*."""  # noqa: E501
 
+    if transform in _NUMBERING_TRANSFORMS:
+        if xcol is not None:
+            raise ValueError("--xcol is only for interpolate, ffill and bfill.")
+        df[destcol] = _numbering(df, transform, groupcols)
+        return df
     if transform in _FILL_TRANSFORMS:
         if xcol is None:
             raise ValueError(
@@ -295,7 +338,10 @@ def _default_destcol(col: str, transform: str) -> str:
 
 class FuncCommand(BaseCommand):
     name = "func"
-    help = "Apply column transforms (cumsum, group mean/sum, qcut, interpolate, …)."
+    help = (
+        "Apply column transforms (cumsum, group mean/sum, qcut, interpolate, "
+        "row and group numbers, …)."
+    )
 
     def add_arguments(self, parser: argparse.ArgumentParser) -> None:
         parser.formatter_class = argparse.RawDescriptionHelpFormatter
@@ -307,9 +353,9 @@ class FuncCommand(BaseCommand):
         g.add_argument(
             "-c",
             "--col",
-            required=True,
+            default=None,
             metavar="COL",
-            help="Source column to transform.",
+            help="Source column to transform (not for rownum and groupnum).",
         )
         g.add_argument(
             "-t",
@@ -318,7 +364,8 @@ class FuncCommand(BaseCommand):
             metavar="TRANSFORM",
             help=(
                 "Transform to apply: sum, mean, min, max, count, median, std, "
-                "cumsum, rank, pct_rank, qcut:N, interpolate, ffill or bfill."
+                "cumsum, rank, pct_rank, qcut:N, interpolate, ffill, bfill, "
+                "rownum or groupnum."
             ),
         )
         g.add_argument(
@@ -326,7 +373,8 @@ class FuncCommand(BaseCommand):
             "--destcol",
             default=None,
             metavar="NAME",
-            help="Name of the output column (default: <col>_<transform>).",
+            help="Name of the output column (default: <col>_<transform>; "
+            "rownum, groupnum: the transform's name).",
         )
         g.add_argument(
             "-g",
@@ -348,13 +396,25 @@ class FuncCommand(BaseCommand):
     def execute(self, args: argparse.Namespace) -> None:
         df = io.read(args)
 
-        check_cols(df, [args.col], "-c/--col")
+        numbering = args.transform in _NUMBERING_TRANSFORMS
+        if numbering and args.col is not None:
+            raise ValueError(
+                f"{args.transform} numbers rows and takes no -c/--col "
+                "(groups: -g/--groupcol)."
+            )
+        if not numbering and args.col is None:
+            raise ValueError(f"{args.transform} needs -c/--col: the column to use.")
+        if not numbering:
+            check_cols(df, [args.col], "-c/--col")
         check_cols(df, args.groupcol, "-g/--groupcol")
         xcol = getattr(args, "xcol", None)
         if xcol is not None:
             check_cols(df, [xcol], "-x/--xcol")
 
-        destcol = args.destcol or _default_destcol(args.col, args.transform)
+        if numbering:
+            destcol = args.destcol or args.transform
+        else:
+            destcol = args.destcol or _default_destcol(args.col, args.transform)
 
         df = _apply_transform(
             df, args.col, args.transform, args.groupcol, destcol, xcol
