@@ -529,6 +529,57 @@ def globnames(names: list[str], columns: list[str]) -> list[list[str]]:
 # ---------------------------------------------------------------------------
 
 
+def _arrow_csv_as_text(
+    source, sep: str, noheader: bool, textcols: list[str], skip_blank: bool
+) -> pd.DataFrame:
+    """Read delimited text with pyarrow, the columns *textcols* (all: []) as text.
+
+    pandas' pyarrow engine guesses every column's type first and applies
+    dtype=object afterwards, so 001 came back as 1 (pandas < 3.1), and
+    another integer column with an empty cell failed the cast.  Telling
+    pyarrow the types up front avoids both; every other column is read just
+    as pd.read_csv(engine="pyarrow") reads it.
+    """
+    import pyarrow as pa
+    import pyarrow.csv as pacsv
+    from pandas._libs.parsers import STR_NA_VALUES
+
+    if isinstance(source, _io.BytesIO):
+        source.seek(0)
+    with pacsv.open_csv(
+        source,
+        read_options=pacsv.ReadOptions(autogenerate_column_names=noheader),
+        parse_options=pacsv.ParseOptions(delimiter=sep),
+    ) as reader:
+        found = reader.schema.names
+    if isinstance(source, _io.BytesIO):
+        source.seek(0)
+    if noheader:
+        names = [f"V{i + 1}" for i in range(len(found))]
+    else:
+        names = _unique_column_names(found)
+    text = names if not textcols else [c for c in names if c in set(textcols)]
+    table = pacsv.read_csv(
+        source,
+        read_options=pacsv.ReadOptions(
+            column_names=names, skip_rows=0 if noheader else 1
+        ),
+        parse_options=pacsv.ParseOptions(delimiter=sep, ignore_empty_lines=skip_blank),
+        convert_options=pacsv.ConvertOptions(
+            column_types={c: pa.string() for c in text},
+            null_values=sorted(STR_NA_VALUES),
+            strings_can_be_null=True,
+        ),
+    )
+    df = table.to_pandas()
+    for c, typ in zip(names, table.schema.types, strict=True):
+        if pa.types.is_null(typ):  # a column with no values, as pandas reads it
+            df[c] = df[c].astype("float64")
+    for c in text:
+        df[c] = df[c].astype(object)
+    return df
+
+
 def _empty_input() -> Exception:
     # Raised here because the error for empty input differs between the
     # backends, and between pandas versions
@@ -632,11 +683,7 @@ class io:
         if prequery:
             columns = None
 
-        dtype = None
-        if readasobject is not None:
-            dtype = (
-                object if len(readasobject) == 0 else {c: object for c in readasobject}
-            )
+        dtype = object if readasobject is not None else None
 
         # -- helpers -------------------------------------------------------
 
@@ -648,8 +695,13 @@ class io:
             return df
 
         def _pandas_csv(source, **extra) -> pd.DataFrame:
+            if dtype is not None:
+                skip_blank = extra.get("skip_blank_lines", True)
+                return _arrow_csv_as_text(
+                    source, sep, noheader, readasobject, skip_blank
+                )
             return pd.read_csv(
-                source, sep=sep, header=header, dtype=dtype, engine="pyarrow", **extra
+                source, sep=sep, header=header, engine="pyarrow", **extra
             )
 
         def _with_blank_lines(df: pd.DataFrame, reread) -> pd.DataFrame:
@@ -974,8 +1026,6 @@ class io:
     @staticmethod
     def printdf(df: pd.DataFrame, args: argparse.Namespace) -> None:
         """Apply output transformations from *args* and write *df*."""
-
-        pd.options.mode.chained_assignment = None
 
         # ---------------------------------------------------------------- #
         # Pre-output transformations (order matches original dfio.py)       #
