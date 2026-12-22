@@ -878,3 +878,85 @@ class TestBinaryParquetColumns:
         )
         df = io.read(make_args(DATAFILE=path), columns=["a"])
         assert list(df.columns) == ["a"]
+
+
+class TestReadAsObject:
+    """--readasobject reads the named columns as text and leaves the rest
+    exactly as a plain read gives them."""
+
+    TEXT = (
+        "id\tname\tcode\twhen\tstamp\tf\tflag\tempty\n"
+        "1\tx\t001\t2024-01-02\t2024-01-02 10:00:00\t1.5\ttrue\t\n"
+        "\ty\t\t2024-01-03\t2024-01-03 11:00:00\t\tfalse\t\n"
+        "3\tNA\t007\t\t\tNA\ttrue\t\n"
+    )
+
+    def _read(self, tmp_path, readasobject, text=None, name="t.tsv", **kw):
+        path = tmp_path / name
+        path.write_text(text or self.TEXT)
+        return io.read(make_args(DATAFILE=str(path), readasobject=readasobject, **kw))
+
+    @pytest.mark.parametrize("cols", [["code"], ["name"], ["code", "id"]])
+    def test_named_columns_text_others_unchanged(self, tmp_path, cols):
+        plain = self._read(tmp_path, None)
+        df = self._read(tmp_path, cols)
+        assert list(df.columns) == list(plain.columns)
+        for c in df.columns:
+            if c in cols:
+                assert df[c].dtype == object
+            else:
+                pd.testing.assert_series_equal(df[c], plain[c])
+
+    def test_leading_zeros_kept(self, tmp_path):
+        df = self._read(tmp_path, ["code"])
+        assert df["code"].tolist()[0::2] == ["001", "007"]
+        assert pd.isna(df["code"][1])
+
+    def test_other_integer_column_with_empty_cell(self, tmp_path):
+        # used to fail: "cannot convert NA to integer ... column 'id'"
+        df = self._read(tmp_path, ["name"])
+        assert df["id"].tolist()[0::2] == [1.0, 3.0]
+        assert df["name"].tolist()[:2] == ["x", "y"]
+
+    def test_all_columns(self, tmp_path):
+        df = self._read(tmp_path, [])
+        assert (df.dtypes.astype(str) == "object").all()
+        assert df["code"][0] == "001" and df["id"][0] == "1"
+        assert pd.isna(df["id"][1]) and pd.isna(df["f"][2])
+
+    def test_unknown_column_is_ignored(self, tmp_path):
+        plain = self._read(tmp_path, None)
+        pd.testing.assert_frame_equal(self._read(tmp_path, ["nope"]), plain)
+
+    def test_noheader_names(self, tmp_path):
+        df = self._read(tmp_path, ["V2"], text="7\t001\n8\t002\n", noheader=True)
+        assert list(df.columns) == ["V1", "V2"]
+        assert df["V2"].tolist() == ["001", "002"] and df["V1"].tolist() == [7, 8]
+
+    def test_duplicate_and_empty_headers(self, tmp_path):
+        df = self._read(tmp_path, ["a.1"], text="a\ta\t\n1\t01\t2\n")
+        assert list(df.columns) == ["a", "a.1", "Unnamed: 2"]
+        assert df["a.1"].tolist() == ["01"] and df["a"].tolist() == [1]
+
+    def test_gzip_and_delimiter(self, tmp_path):
+        import gzip
+
+        path = tmp_path / "t.csv.gz"
+        path.write_bytes(gzip.compress(b"id,code\n1,001\n"))
+        df = io.read(
+            make_args(DATAFILE=str(path), readasobject=["code"], delimiter=",")
+        )
+        assert df["code"].tolist() == ["001"] and df["id"].tolist() == [1]
+
+    def test_stdin(self, monkeypatch):
+        import sys
+
+        monkeypatch.setattr(
+            sys, "stdin", _io.TextIOWrapper(_io.BytesIO(b"id\tcode\n1\t001\n"))
+        )
+        df = io.read(make_args(DATAFILE=None, readasobject=["code"]))
+        assert df["code"].tolist() == ["001"]
+
+    def test_one_column_with_blank_line(self, tmp_path):
+        df = self._read(tmp_path, ["code"], text="code\n001\n\n007\n")
+        assert df["code"].tolist()[0] == "001" and len(df) == 3
