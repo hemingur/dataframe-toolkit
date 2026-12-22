@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.35.0] - 2026-12-22
 
 ### Added
 - `func -t rownum`: number the rows 1, 2, 3, … in file order; with `-g`, starting again in each group. `func -t groupnum -g COL`: number the groups by their first appearance (all rows of the first group get 1, the next new group 2, …). Neither takes `-c`; the column is called `rownum` or `groupnum` unless `-d` names it.
