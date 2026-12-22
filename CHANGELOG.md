@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.36.0] - 2026-12-22
 
 ### Fixed
 - `--readasobject` kept leading zeros (`001`) only with recent pandas and pyarrow; with pandas 3.0 and older it read them as numbers (`1`). It now works the same everywhere.
