@@ -577,3 +577,72 @@ class TestFillCommand:
     def test_missing_xcol(self, sites):
         with pytest.raises(ValueError, match="-x/--xcol"):
             _run(sites, col="temp", transform="interpolate", xcol="nosuch")
+
+
+# ---------------------------------------------------------------------------
+# rownum / groupnum
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def runs():
+    return pd.DataFrame({"g": ["b", "b", "a", "b", "c", "a"], "v": range(6)})
+
+
+class TestNumbering:
+    def test_rownum(self, runs):
+        rows = _run(runs, col=None, transform="rownum")
+        assert [r["rownum"] for r in rows] == ["1", "2", "3", "4", "5", "6"]
+
+    def test_rownum_within_groups(self, runs):
+        rows = _run(runs, col=None, transform="rownum", groupcol=["g"])
+        assert [r["rownum"] for r in rows] == ["1", "2", "1", "3", "1", "2"]
+
+    def test_groupnum_by_first_appearance(self, runs):
+        rows = _run(runs, col=None, transform="groupnum", groupcol=["g"])
+        assert [r["groupnum"] for r in rows] == ["1", "1", "2", "1", "3", "2"]
+
+    def test_groupnum_two_columns(self):
+        df = pd.DataFrame({"a": ["x", "x", "y", "x"], "b": [1, 2, 1, 1]})
+        rows = _run(df, col=None, transform="groupnum", groupcol=["a", "b"])
+        assert [r["groupnum"] for r in rows] == ["1", "2", "3", "1"]
+
+    def test_empty_group_value_is_its_own_group(self):
+        df = pd.DataFrame({"g": ["a", None, "a", None]})
+        rows = _run(df, col=None, transform="groupnum", groupcol=["g"])
+        assert [r["groupnum"] for r in rows] == ["1", "2", "1", "2"]
+        rows = _run(df, col=None, transform="rownum", groupcol=["g"])
+        assert [r["rownum"] for r in rows] == ["1", "1", "2", "2"]
+
+    def test_counts_after_prequery(self, runs):
+        rows = _run(runs, col=None, transform="rownum", prequery=["v > 2"])
+        assert [(r["v"], r["rownum"]) for r in rows] == [
+            ("3", "1"),
+            ("4", "2"),
+            ("5", "3"),
+        ]
+
+    def test_sort_option_acts_after_numbering(self, runs):
+        rows = _run(runs, col=None, transform="rownum", sortdesc=["v"])
+        assert [r["rownum"] for r in rows] == ["6", "5", "4", "3", "2", "1"]
+
+    def test_destcol(self, runs):
+        rows = _run(runs, col=None, transform="rownum", destcol="n")
+        assert "n" in rows[0] and "rownum" not in rows[0]
+
+    def test_integers_on_empty_table(self):
+        out = _apply_transform(pd.DataFrame({"g": []}), None, "rownum", None, "n")
+        assert len(out) == 0 and "n" in out
+
+    @pytest.mark.parametrize(
+        "kwargs, message",
+        [
+            (dict(col="v", transform="rownum"), "takes no -c"),
+            (dict(col=None, transform="groupnum"), "groupnum needs -g"),
+            (dict(col=None, transform="rownum", xcol="v"), "--xcol is only"),
+            (dict(col=None, transform="cumsum"), "cumsum needs -c"),
+        ],
+    )
+    def test_errors(self, runs, kwargs, message):
+        with pytest.raises(ValueError, match=message):
+            _run(runs, **kwargs)
