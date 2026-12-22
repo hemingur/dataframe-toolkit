@@ -124,7 +124,7 @@ dftk dataset tips -o \
 | `explode`    | Split separated values in a cell (`a,b`) into one row per value                      |
 | `implode`    | Join a column's values within groups into one cell, the inverse of `explode`         |
 | `pivot`      | Reshape long-to-wide with per-cell aggregation (text values without `-f`: moved as they are) |
-| `func`       | Column transforms: cumsum, group mean/sum/min/max/count/median/std, rank, qcut:N; interpolate/ffill/bfill within groups by an x column |
+| `func`       | Column transforms: cumsum, group mean/sum/min/max/count/median/std, rank, qcut:N; interpolate/ffill/bfill within groups by an x column; row numbers (`rownum`, per group with `-g`) and group numbers (`groupnum`) |
 | `scale`      | Normalise: z-score, min-shift, sum/max/mean scaling, Blom rank, regression residuals |
 | `interp`     | Interpolate values from a reference curve into a table (1-D lookup)                  |
 | `binx`       | Assign bin indices to a column based on explicit or generated edges                  |
