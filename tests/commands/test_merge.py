@@ -562,3 +562,130 @@ class TestIntegerGaps:
         result = _do_merge(left, right, _merge_args(keys=["id"], type="left"))
         assert str(result["depth"].dtype) == "Int64"
         assert result["depth"].tolist() == [100, pd.NA, pd.NA]
+
+
+# ---------------------------------------------------------------------------
+# --validate and the repeated-keys warning
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def many():
+    left = pd.DataFrame({"id": [1, 2, 2, 3], "x": list("abcd")})
+    right = pd.DataFrame({"id": [1, 2, 2, 2, 4], "y": list("vwxyz")})
+    return left, right
+
+
+class TestValidate:
+    @pytest.mark.parametrize("validate", ["1:1", "m:1"])
+    def test_right_repeats_named(self, many, validate):
+        left, right = many
+        with pytest.raises(ValueError, match=r"right file \(id=2: 3 rows\)"):
+            _do_merge(left, right, _merge_args(keys=["id"], validate=validate))
+
+    @pytest.mark.parametrize("validate", ["1:1", "1:m"])
+    def test_left_repeats_named(self, many, validate):
+        left, right = many
+        with pytest.raises(
+            ValueError, match=r"1 key value repeats in the left file \(id=2: 2 rows\)"
+        ):
+            _do_merge(left, right, _merge_args(keys=["id"], validate=validate))
+
+    def test_passes_when_unique(self, many):
+        left, right = many
+        right = right.drop_duplicates("id")
+        out = _do_merge(left, right, _merge_args(keys=["id"], validate="m:1"))
+        assert len(out) == 3
+
+    def test_mapped_keys_named_by_left_column(self, many):
+        left, right = many
+        right = right.rename(columns={"id": "rid"})
+        args = _merge_args(left_on=["id"], right_on=["rid"], validate="m:1")
+        with pytest.raises(ValueError, match="id=2: 3 rows"):
+            _do_merge(left, right, args)
+
+    def test_two_key_columns(self):
+        left = pd.DataFrame({"a": [1, 1], "b": ["p", "q"]})
+        right = pd.DataFrame({"a": [1, 1, 1], "b": ["p", "q", "q"], "y": [1, 2, 3]})
+        args = _merge_args(keys=["a", "b"], validate="1:1")
+        with pytest.raises(ValueError, match="a=1, b=q: 2 rows"):
+            _do_merge(left, right, args)
+
+    def test_empty_keys_count_as_repeats(self):
+        left = pd.DataFrame({"id": [1.0, None]})
+        right = pd.DataFrame({"id": [None, None], "y": [1, 2]})
+        with pytest.raises(ValueError, match="id=: 2 rows"):
+            _do_merge(left, right, _merge_args(keys=["id"], validate="m:1"))
+
+    def test_lists_at_most_five(self):
+        left = pd.DataFrame({"id": range(8)})
+        right = pd.DataFrame({"id": list(range(8)) * 2})
+        with pytest.raises(ValueError, match="8 key values.*; and 3 more"):
+            _do_merge(left, right, _merge_args(keys=["id"], validate="1:1"))
+
+    def test_cross_join_has_no_keys(self, many):
+        left, right = many
+        with pytest.raises(ValueError, match="cross join"):
+            _do_merge(left, right, _merge_args(type="cross", validate="1:1"))
+
+    @pytest.mark.parametrize(
+        "text, value",
+        [
+            ("1:1", "1:1"),
+            ("M:1", "m:1"),
+            ("many_to_one", "m:1"),
+            ("one_to_many", "1:m"),
+        ],
+    )
+    def test_names(self, text, value):
+        from dftk.commands.merge_cmd import _validate_value
+
+        assert _validate_value(text) == value
+
+    def test_bad_name(self):
+        from dftk.commands.merge_cmd import _validate_value
+
+        with pytest.raises(argparse.ArgumentTypeError, match="1:1, 1:m"):
+            _validate_value("one")
+
+
+class TestRepeatedKeysWarning:
+    def test_warns_naming_keys(self, many, caplog):
+        left, right = many
+        out = _do_merge(left, right, _merge_args(keys=["id"]))
+        assert len(out) == 7  # 1 + 2 x 3
+        assert "1 key value repeats in both files" in caplog.text
+        assert "6 output rows from them: id=2: 2 x 3 rows" in caplog.text
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [dict(validate="m:m"), dict(only="left"), dict(type="cross")],
+    )
+    def test_silent(self, many, caplog, kwargs):
+        left, right = many
+        keys = None if kwargs.get("type") == "cross" else ["id"]
+        _do_merge(left, right, _merge_args(keys=keys, **kwargs))
+        assert "repeat" not in caplog.text
+
+    def test_repeats_on_one_side_only_are_fine(self, many, caplog):
+        left, right = many
+        _do_merge(left.drop_duplicates("id"), right, _merge_args(keys=["id"]))
+        assert "repeat" not in caplog.text
+
+    def test_mismatched_key_column_counts(self, many):
+        left, right = many
+        with pytest.raises(ValueError, match="same number"):
+            _do_merge(
+                left,
+                right.assign(z=1),
+                _merge_args(left_on=["id"], right_on=["id", "z"]),
+            )
+
+    def test_one_to_one_names_both_files(self, many):
+        left, right = many
+        with pytest.raises(ValueError) as err:
+            _do_merge(left, right, _merge_args(keys=["id"], validate="1:1"))
+        assert "left file (id=2: 2 rows); 1 key value repeats in the right" in str(
+            err.value
+        )
+        assert "needs each key once in each file" in str(err.value)

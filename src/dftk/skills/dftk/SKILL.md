@@ -123,7 +123,7 @@ Transform:
 | Fill empty cells: from another column, a group mean, the row above (`ffill`, per group with `groupby`) or by interpolation; sort first, fills follow row order | `eval -f "x = x.fillna(y)"`, `"x = x.groupby(g).ffill()"` (see `eval -h`) |
 | Filter rows (pandas expression) or run any DuckDB SQL (`FROM data`) | `query -q` / `query --sql` |
 | Read JSON or JSON Lines (no input needed); flatten nested fields with `pos.*`, lists with `unnest()` | `query --sql "SELECT * EXCLUDE (pos), pos.* FROM 'f.jsonl'"` |
-| Join two tables, including anti-joins | `merge DATAFILE -r OTHER -k KEY [-t left] [--only left]` |
+| Join two tables, including anti-joins; `--validate m:1` (or `1:1`, `1:m`) stops if keys repeat where they shouldn't (a warning names keys repeated in both files, whose rows multiply) | `merge DATAFILE -r OTHER -k KEY [-t left] [--only left] [--validate m:1]` |
 | Stack tables row-wise; `--filelist` takes the file names from a file or stdin (one per line, or a column of a table with a header) instead of xargs | `concat A B C [--sourcecol src]` / `concat --filelist LIST [--filecol COL]` |
 | Add one row (`-c COL=VALUE`; columns not given stay empty); without input, a one-row table, also as JSON (`--format json`) | `append [FILE] -c COL=VALUE … [--fill V] [--strict]` |
 | Add a row to a status log file in place (created if missing, safe for parallel jobs; `.tsv`, `.jsonl` or `.parquet`) | `append log.tsv --inplace -c step=X -c status=ok --timestamp [--strict]` |

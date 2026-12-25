@@ -19,6 +19,8 @@ Key features
   Either side can come from stdin (TSV or a parquet path from -o).
 * Integer columns that a left, right or outer join leaves gaps in become
   nullable (Int64) instead of float64.
+* --validate 1:1 / 1:m / m:1 stops with an error naming the repeated keys;
+  without it, keys repeated on both sides (rows multiplied) give a warning.
 """
 
 import argparse
@@ -38,9 +40,108 @@ logger = logging.getLogger(__name__)
 _STDIN = (None, "-", "...")
 
 
+# --validate values: which sides must have each key only once (left, right)
+_VALIDATE = {
+    "1:1": (True, True),
+    "1:m": (True, False),
+    "m:1": (False, True),
+    "m:m": (False, False),
+}
+_VALIDATE_ALIASES = {
+    "one_to_one": "1:1",
+    "one_to_many": "1:m",
+    "many_to_one": "m:1",
+    "many_to_many": "m:m",
+}
+_EXAMPLES = 5  # repeated keys named in a message
+
+
 # ---------------------------------------------------------------------------
 # Core helpers
 # ---------------------------------------------------------------------------
+
+
+def _key_counts(df: pd.DataFrame, cols: list[str], names: list[str]) -> pd.Series:
+    """Rows per key value; empty keys count too, as pandas matches them."""
+    counts = df.groupby(cols, dropna=False, sort=False).size()
+    counts.index.names = names
+    return counts
+
+
+def _key_text(key, names: list[str]) -> str:
+    values = key if isinstance(key, tuple) else (key,)
+    return ", ".join(
+        f"{n}={'' if pd.isna(v) else v}" for n, v in zip(names, values, strict=True)
+    )
+
+
+def _values(n: int) -> str:
+    return "1 key value repeats" if n == 1 else f"{n} key values repeat"
+
+
+def _examples(texts: list[str], total: int) -> str:
+    """The first few of *total* examples (only those are formatted)."""
+    more = f"; and {total - len(texts)} more" if total > len(texts) else ""
+    return "; ".join(texts) + more
+
+
+def _check_keys(
+    df_left: pd.DataFrame,
+    df_right: pd.DataFrame,
+    left_cols: list[str],
+    right_cols: list[str],
+    args: argparse.Namespace,
+) -> None:
+    """--validate: stop on keys repeated where they must be unique.  Without
+    it, warn about keys repeated on both sides, whose rows are multiplied."""
+    validate = getattr(args, "validate", None)
+    if validate == "m:m":
+        return
+    names = list(left_cols)
+    left = _key_counts(df_left, left_cols, names)
+    right = _key_counts(df_right, right_cols, names)
+
+    if validate is not None:
+        need_left, need_right = _VALIDATE[validate]
+        problems = []
+        for need, counts, side in (
+            (need_left, left, "left"),
+            (need_right, right, "right"),
+        ):
+            repeated = counts[counts > 1]
+            if need and len(repeated):
+                texts = [
+                    f"{_key_text(k, names)}: {n} rows"
+                    for k, n in repeated.iloc[:_EXAMPLES].items()
+                ]
+                shown = _examples(texts, len(repeated))
+                problems.append(
+                    f"{_values(len(repeated))} in the {side} file ({shown})"
+                )
+        if problems:
+            where = "each file" if validate == "1:1" else "that file"
+            raise ValueError(
+                f"--validate {validate}: {'; '.join(problems)}, but {validate} "
+                f"needs each key once in {where}."
+            )
+        return
+
+    if getattr(args, "only", None) is not None:  # an anti-join keeps no matches
+        return
+    both = left[left > 1].index.intersection(right[right > 1].index)
+    if len(both):
+        lc, rc = left.loc[both], right.loc[both]
+        rows = int((lc * rc).sum())
+        texts = [
+            f"{_key_text(k, names)}: {lc[k]} x {rc[k]} rows" for k in both[:_EXAMPLES]
+        ]
+        shown = _examples(texts, len(both))
+        logger.warning(
+            f"merge: {_values(len(both))} in both files, so their rows "
+            f"are multiplied ({rows} output rows from them: {shown}).  "
+            "Add --validate 1:1, 1:m or m:1 to make this an error, or "
+            "--validate m:m if it is what you want."
+        )
 
 
 def _set_suffixes(args: argparse.Namespace) -> None:
@@ -196,13 +297,20 @@ def _do_merge(
     """Perform the merge and return the combined DataFrame."""
     is_cross = args.type == "cross"
     if is_cross:
+        if getattr(args, "validate", None) is not None:
+            raise ValueError("--validate needs keys; a cross join has none.")
         _add_cross_col(df_left, df_right, args)
     elif args.keys is not None:
         check_cols(df_left, args.keys, "-k (left file)")
         check_cols(df_right, args.keys, "-k (right file)")
+        _check_keys(df_left, df_right, args.keys, args.keys, args)
     elif args.left_on is not None or args.right_on is not None:
         check_cols(df_left, args.left_on, "-lo/--left_on")
         check_cols(df_right, args.right_on, "-ro/--right_on")
+        if args.left_on is not None and args.right_on is not None:
+            if len(args.left_on) != len(args.right_on):
+                raise ValueError("-lo and -ro need the same number of columns.")
+            _check_keys(df_left, df_right, args.left_on, args.right_on, args)
 
     suffixes = _expand_select(list(df_left.columns), list(df_right.columns), args)
 
@@ -261,18 +369,18 @@ Common-key merge  (key column has the same name in both files):
 
   dftk merge left.tsv -r right.tsv -k id
   dftk dataset penguins -o penguins.tsv
-  dftk merge penguins.tsv -r penguins.tsv -k species
-  cat penguins.tsv | dftk merge -r penguins.tsv -k species -o \\
-    | dftk stat -c body_mass_g
-
-Mapped-key merge  (key columns have different names — here penguins.tsv
-merged against a copy of itself with the key column renamed, to show real
-matching rows rather than coincidental overlap):
-
   dftk query penguins.tsv --sql \\
-    "SELECT species AS species_name, * EXCLUDE (species) FROM data" \\
-    -o penguins_renamed.tsv
-  dftk merge penguins.tsv -r penguins_renamed.tsv -lo species -ro species_name
+    "SELECT species, avg(body_mass_g) AS species_mass FROM data GROUP BY 1" \\
+    -o species_mass.tsv
+  dftk merge penguins.tsv -r species_mass.tsv -k species
+  cat penguins.tsv | dftk merge -r species_mass.tsv -k species -o \\
+    | dftk stat -c species_mass
+
+Mapped-key merge  (key columns have different names):
+
+  dftk query species_mass.tsv --sql \\
+    "SELECT species AS species_name, species_mass FROM data" -o named.tsv
+  dftk merge penguins.tsv -r named.tsv -lo species -ro species_name
 
 
 JOIN TYPES  (-t / --type)
@@ -312,9 +420,13 @@ Tokens can be mixed with explicit names:
   --select id score [:left:]
 
 These tokens are expanded before the merge, so the resulting column list
-is what you see in the output:
+is what you see in the output.  Here the penguins are numbered (func -t
+rownum) to give each row a key, and the Adelie rows come back without the
+_r copies of their columns:
 
-  dftk merge penguins.tsv -r penguins.tsv -k species --select "[:left:]"
+  dftk func penguins.tsv -t rownum -d n -o penguins_n.tsv
+  dftk query penguins_n.tsv -q "species == 'Adelie'" -o adelie_n.tsv
+  dftk merge penguins_n.tsv -r adelie_n.tsv -k n --select "[:left:]"
 
 
 PARQUET INPUT AND SELF-MERGE
@@ -328,13 +440,40 @@ a previous -o:
                        (or leave -r out: -l left.tsv -k id)
 
 With stdin on the left (-l -, or no -l and no DATAFILE), -r - joins it with
-itself: stdin is read once and the right side is a copy:
+itself: stdin is read once and the right side is a copy.  Here every pair
+of penguins of the same species, which repeats each species on both sides
+on purpose (--validate m:m):
 
-  dftk dataset penguins -o | dftk merge -l - -r - -k species
+  dftk dataset penguins -o | dftk merge -l - -r - -k species --validate m:m
 
 Named-file self-merge (no stdin required):
 
   dftk merge penguins.tsv -r penguins_adelie.tsv -k species --only left
+
+REPEATED KEYS  (--validate)
+---------------------------
+A key value that repeats in both files gives every combination of its rows:
+2 rows on the left and 3 on the right make 6, and sums or counts done
+after the join count them several times.  merge warns when that happens
+and names the keys.  --validate says what the join should be, and stops
+with an error naming the repeated keys if the data isn't:
+
+  1:1   each key once in each file
+  m:1   keys may repeat on the left, once on the right (a lookup table)
+  1:m   once on the left, may repeat on the right
+  m:m   anything; also silences the warning
+
+(one_to_one, many_to_one, one_to_many and many_to_many work too.)  Rows
+with an empty key are checked as well: they match each other.
+
+  dftk dataset penguins -o penguins.tsv
+  dftk query penguins.tsv --sql "SELECT DISTINCT species, island FROM data" \\
+    -o islands.tsv
+  dftk merge penguins.tsv -r islands.tsv -k species --validate m:1
+  dftk merge penguins.tsv -r islands.tsv -k species island --validate m:1
+
+The first stops: Adelie lives on three islands, so islands.tsv has Adelie
+three times.  The second, keyed on species and island, works.
 
 INTEGER COLUMNS
 ---------------
@@ -344,6 +483,15 @@ stay integers (100, not 100.0); the -k key columns are not changed.  Read
 TSV input with --backend duckdb to keep integer columns that already have
 empty cells as integers too.
 """
+
+
+def _validate_value(text: str) -> str:
+    value = _VALIDATE_ALIASES.get(text.lower(), text.lower())
+    if value not in _VALIDATE:
+        raise argparse.ArgumentTypeError(
+            f"{text!r}: use 1:1, 1:m, m:1 or m:m (or one_to_one, ...)"
+        )
+    return value
 
 
 class MergeCommand(BaseCommand):
@@ -410,6 +558,18 @@ class MergeCommand(BaseCommand):
             choices=["inner", "left", "right", "outer", "cross"],
             default="inner",
             help="Join type (default: inner).",
+        )
+        g.add_argument(
+            "--validate",
+            type=_validate_value,
+            default=None,
+            metavar="{1:1,1:m,m:1,m:m}",
+            help=(
+                "Stop with an error unless the keys are unique on the sides "
+                "this says (1:1 both, m:1 the right file, 1:m the left); m:m "
+                "allows anything and silences the warning about keys "
+                "repeated in both files."
+            ),
         )
         g.add_argument(
             "--only",
