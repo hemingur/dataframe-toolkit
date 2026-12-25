@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.37.0] - 2026-12-25
 
 ### Added
 - `merge --validate 1:1|m:1|1:m|m:m` (or `one_to_one`, …): stop with an error if a key repeats in a file where it should be unique, naming the repeated keys and their row counts.
