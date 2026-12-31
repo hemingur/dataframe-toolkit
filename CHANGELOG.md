@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `--select` with a column name that is not in the output is now an error (exit 1) naming the missing columns; it was a warning, and the other columns were written. A glob that matches nothing is still fine when another name matches.
+
+### Fixed
+- `--select FIRST:LAST` with a range that holds no columns (`0:2`, `3:1`, or starting past the last column) logged an error but wrote every column and exited 0; it is now an input error. A range ending past the last column is still cut to the last one.
+- `--select` wrote a column twice when two arguments matched it (`a 'a*'`); each column is now written once, where it first matched.
+- `--select` with no names is an error instead of writing every column.
+
 ## [0.37.0] - 2026-12-25
 
 ### Added
