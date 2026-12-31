@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.38.0] - 2026-12-31
 
 ### Changed
 - `--select` with a column name that is not in the output is now an error (exit 1) naming the missing columns; it was a warning, and the other columns were written. A glob that matches nothing is still fine when another name matches.
