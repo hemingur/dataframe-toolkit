@@ -815,8 +815,10 @@ class TestReviewFixes:
 
     def test_select_matching_nothing_is_an_error(self, capsys):
         df = pd.DataFrame({"a": [1], "b": [2]})
-        with pytest.raises(ValueError, match="--select zz: no column matches"):
+        with pytest.raises(ValueError, match="--select: no column 'zz'"):
             _printdf(df, capsys, select=["zz"])
+        with pytest.raises(ValueError, match="--select z\\*: no column matches"):
+            _printdf(df, capsys, select=["z*"])
 
     def test_move_onto_existing_column_is_an_error(self, capsys):
         df = pd.DataFrame({"a": [1], "b": [2]})
