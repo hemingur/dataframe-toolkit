@@ -34,6 +34,7 @@ import gzip
 import io as _io
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -596,6 +597,53 @@ def _is_blank_file(path: str) -> bool:
     return True
 
 
+_GLOB_CHARS = frozenset("*?[")
+_POSITIONAL_RANGE = re.compile(r"(-?\d+):(-?\d+)")
+
+
+def _select_columns(df: pd.DataFrame, select: list[str]) -> list:
+    """Columns ``--select`` keeps, in order (each column once).
+
+    A literal name that is not a column is an error; a glob pattern may match
+    nothing as long as something else matches.  A single ``FIRST:LAST``
+    argument (1-based, both ends included) selects by position, unless a
+    column has that exact name; LAST past the end is cut to the last column.
+    """
+    available = f"(available: {list(df.columns)})"
+    if not select:
+        raise ValueError(f"--select needs at least one column {available}")
+    ncol = len(df.columns)
+    if len(select) == 1 and select[0] not in df.columns:
+        m = _POSITIONAL_RANGE.fullmatch(select[0])
+        if m:
+            first, last = int(m.group(1)), int(m.group(2))
+            if first < 1 or last < first or first > ncol:
+                raise ValueError(
+                    f"--select {select[0]}: no columns in positions {first} to "
+                    f"{last} (positions start at 1; the table has {ncol} "
+                    f"columns: {', '.join(map(str, df.columns))})"
+                )
+            return list(df.columns[first - 1 : last])
+    selcols: list = []
+    missing: list[str] = []
+    for item in select:
+        if item == "+":
+            continue
+        matched = [c for c in df.columns if fnmatch.fnmatchcase(str(c), item)]
+        if not matched and not (_GLOB_CHARS & set(item)):
+            missing.append(item)
+        selcols += [c for c in matched if c not in selcols]
+    if missing:
+        noun = "column" if len(missing) == 1 else "columns"
+        names = ", ".join(repr(m) for m in missing)
+        raise ValueError(f"--select: no {noun} {names} {available}")
+    if select[-1] == "+":
+        selcols += [c for c in df.columns if c not in selcols]
+    if not selcols:
+        raise ValueError(f"--select {' '.join(select)}: no column matches {available}")
+    return selcols
+
+
 class io:
     """Namespace for parser factories and read/write helpers."""
 
@@ -899,7 +947,8 @@ class io:
             help=(
                 "Select and reorder output columns.  Glob patterns supported.  "
                 "Append + to include all remaining columns after the listed ones.  "
-                "A single FIRST:LAST argument selects a positional range (1-based)."
+                "A single FIRST:LAST argument selects a positional range (1-based).  "
+                "A name that is not a column is an error; a glob may match nothing."
             ),
             nargs="*",
             default=None,
@@ -1134,40 +1183,7 @@ class io:
         # there yet.
         select = getattr(args, "select", None)
         if select is not None:
-            if len(select) == 1:
-                try:
-                    first, last = select[0].split(":")
-                    select = list(df.columns[int(first) - 1 : int(last)])
-                except Exception:
-                    pass
-            missing: list[str] = []
-            try:
-                selcols: list[str] = []
-                _GLOB_CHARS = frozenset("*?[")
-                for item in select:
-                    if item == "+":
-                        continue
-                    matched = fnmatch.filter(df.columns, item)
-                    # Warn when a literal name (no glob chars) matches nothing
-                    if not matched and not (_GLOB_CHARS & set(item)):
-                        missing.append(item)
-                    selcols += matched
-                if select[-1] == "+":
-                    selcols += [c for c in df.columns if c not in selcols]
-            except Exception as exc:
-                logging.error(f"--select failed: {exc}")
-            else:
-                if not selcols:
-                    raise ValueError(
-                        f"--select {' '.join(select)}: no column matches "
-                        f"(available: {list(df.columns)})"
-                    )
-                for item in missing:
-                    logging.warning(
-                        f"--select: column {item!r} not found in DataFrame "
-                        f"(available: {list(df.columns)})"
-                    )
-                df = df[selcols].reset_index(drop=True)
+            df = df[_select_columns(df, select)].reset_index(drop=True)
 
         # Drop rows with a gap: after --drop / --select, so only the columns
         # written out count
