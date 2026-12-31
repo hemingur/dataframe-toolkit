@@ -143,11 +143,11 @@ class TestMergeColumnValidation:
 
 
 # ---------------------------------------------------------------------------
-# io.printdf — --select literal miss warning
+# io.printdf — --select: missing names, ranges, duplicates
 # ---------------------------------------------------------------------------
 
 
-class TestSelectLiteralWarning:
+class TestSelect:
     def _printdf_args(self, select, **extra):
         defaults = dict(
             select=select,
@@ -171,11 +171,40 @@ class TestSelectLiteralWarning:
         defaults.update(extra)
         return argparse.Namespace(**defaults)
 
-    def test_literal_miss_emits_warning(self, sample_df, caplog):
+    def test_literal_miss_is_an_error(self, sample_df):
         args = self._printdf_args(select=["a", "nonexistent"])
-        with caplog.at_level(logging.WARNING):
+        with pytest.raises(ValueError, match="no column 'nonexistent'"):
             io.printdf(sample_df, args)
-        assert any("nonexistent" in r.message for r in caplog.records)
+
+    def test_all_literal_misses_listed(self, sample_df):
+        args = self._printdf_args(select=["a", "x1", "x2", "+"])
+        with pytest.raises(ValueError, match="no columns 'x1', 'x2'"):
+            io.printdf(sample_df, args)
+
+    def test_empty_select_is_an_error(self, sample_df):
+        with pytest.raises(ValueError, match="needs at least one column"):
+            io.printdf(sample_df, self._printdf_args(select=[]))
+
+    @pytest.mark.parametrize("rng", ["0:2", "3:1", "9:12", "-1:2"])
+    def test_empty_range_is_an_error(self, sample_df, rng):
+        with pytest.raises(ValueError, match=f"--select {rng}: no columns in"):
+            io.printdf(sample_df, self._printdf_args(select=[rng]))
+
+    def test_range_past_end_is_cut(self, sample_df, capsys):
+        ncol = len(sample_df.columns)
+        io.printdf(sample_df, self._printdf_args(select=[f"2:{ncol + 5}"]))
+        header = capsys.readouterr().out.splitlines()[0].split("\t")
+        assert header == list(sample_df.columns[1:])
+
+    def test_column_named_like_a_range_wins(self, capsys):
+        df = pd.DataFrame({"1:2": [7], "b": [8]})
+        io.printdf(df, self._printdf_args(select=["1:2"]))
+        assert capsys.readouterr().out == "1:2\n7\n"
+
+    def test_each_column_once(self, capsys):
+        df = pd.DataFrame({"a": [1], "ab": [2], "b": [3]})
+        io.printdf(df, self._printdf_args(select=["a", "a*", "b", "a"]))
+        assert capsys.readouterr().out.splitlines()[0] == "a\tab\tb"
 
     def test_glob_miss_no_warning(self, sample_df, caplog):
         # A glob pattern that matches nothing should NOT warn (another name

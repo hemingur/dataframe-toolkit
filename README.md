@@ -682,7 +682,7 @@ Standard output options (available on all tabular commands):
   - `-o FILE.parquet` — write a named, reusable parquet, printing its path to stdout
   - `-o FILE` (no `.parquet` extension) — write TSV to `FILE`, with no stdout output
   - omit `-o` entirely — write TSV to stdout (the default)
-- `--select col1 col2 …` — keep only these columns
+- `--select col1 col2 …` — keep only these columns, in this order (globs allowed; a trailing `+` keeps the rest; a single `FIRST:LAST` selects by position). A name that is not a column is an error
 - `--drop col1 col2 …` — remove these columns
 - `--round N` — round numeric output
 - `--postquery EXPR` — filter output rows after processing
